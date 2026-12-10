@@ -133,8 +133,8 @@ HiddenAlienActivityState::HiddenAlienActivityState
 
 	for (const std::pair<Region* const, int> &displayHiddenAlienActivityRegionEntry : displayHiddenAlienActivityRegions)
 	{
-		Region* region = displayHiddenAlienActivityRegionEntry.first;
-		int activity = displayHiddenAlienActivityRegionEntry.second;
+		const Region* region = displayHiddenAlienActivityRegionEntry.first;
+		const int activity = displayHiddenAlienActivityRegionEntry.second;
 
 		std::ostringstream ossName;
 		std::ostringstream ossValue;
@@ -159,8 +159,8 @@ HiddenAlienActivityState::HiddenAlienActivityState
 
 	for (const std::pair<Country* const, int> &displayHiddenAlienActivitycountryEntry : displayHiddenAlienActivityCountries)
 	{
-		Country* country = displayHiddenAlienActivitycountryEntry.first;
-		int activity = displayHiddenAlienActivitycountryEntry.second;
+		const Country* country = displayHiddenAlienActivitycountryEntry.first;
+		const int activity = displayHiddenAlienActivitycountryEntry.second;
 
 		std::ostringstream ossName;
 		std::ostringstream ossValue;
