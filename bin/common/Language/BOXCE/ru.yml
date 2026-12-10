@@ -191,3 +191,7 @@ ru:
   STR_ALT_SPOTTED_UNITS: "Иные метки обнаруженных юнитов"
   STR_ALT_SPOTTED_UNITS_DESC: "Количество меток соответствует масштабу игрового экрана.{NEWLINE}{ALT}Первую{ALT} метку займёт самый близкий к гибели из всех раненых дружественных юнитов."
   STR_CENTER_ON_ENEMY_X: "Центр на противнике"
+
+  # Battlescape scaler hotkeys
+  STR_ADD_BATTLE_SCALE: "Увеличить масштаб поля боя"
+  STR_SUB_BATTLE_SCALE: "Уменьшить масштаб поля боя"
