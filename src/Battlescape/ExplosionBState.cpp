@@ -88,12 +88,6 @@ void ExplosionBState::init()
 	bool miss = false;
 	if (_attack.damage_item)
 	{
-
-		if (_attack.damage_item->getRules()->getShotgunPellets() && _parent->getTileEngine()->voxelCheck(_center, _attack.attacker) == V_OUTOFBOUNDS)
-		{	// pWWWa: shotgun primal pellet left the map, let pass that "DisneyLand" with explosion/sound routine and just use think() function for pellet "explosions" handling
-			return;
-		}
-
 		itemRule = _attack.damage_item->getRules();
 		type = itemRule->getBattleType();
 

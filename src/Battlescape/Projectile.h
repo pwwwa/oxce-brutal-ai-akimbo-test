@@ -59,6 +59,7 @@ private:
 	int _bulletSprite;
 	bool _reversed;
 	int _vaporColor, _vaporDensity, _vaporProbability;
+	std::vector<const BattleUnit*> _piercedUnits{};
 	void applyAccuracy(Position origin, Position *target, double accuracy, bool keepRange, bool extendLine);
 	void applyAccuracyRealistic(Position origin, Position *target, double accuracy, bool keepRange, bool extendLine);
 	Position calculateMissingTrajectoryRA(const Position& origin, const Position* target, BattleUnit* shooterUnit, const BattleUnit* targetUnit, int distanceVoxels, const std::vector<Position>& exposedVoxels);
@@ -97,7 +98,10 @@ private:
 	void addVaporCloud();
 	/// get Weapon ammo, which emited that projectile
 	const BattleItem* getAmmo() const { return _ammo; }
-	/// Skips the bullet flight.
+	/// Can Pierce type bullet fly.
+	bool canPierceFly();
+	/// Get rest piercePower. Suitable for respawned giuded projectile at next waypoint
+	int getPiercePower() const { return _action.piercePower; }
 
 	/// converts Accuracy to Chance to hit
     static int getHitChance(int distance, int accuracy, const std::vector<int>* lookupTable);

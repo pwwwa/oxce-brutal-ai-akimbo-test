@@ -82,6 +82,7 @@ struct BattleAction : BattleActionCost
 	int diff;
 	int autoShotCounter;
 	int actWeaponCounter, opWeaponCounter, actWeaponShotQnty, opWeaponShotQnty; // akimbo stuff
+	int piercePower = 0;
 	Position cameraPosition;
 	bool desperate; // ignoring newly-spotted units
 	int finalFacing;
@@ -94,7 +95,7 @@ struct BattleAction : BattleActionCost
 
 	/// Default constructor
 	BattleAction() : target(-1, -1, -1), targeting(false), value(0), diff(0), autoShotCounter(0), actWeaponCounter(0), opWeaponCounter(0), actWeaponShotQnty(0), opWeaponShotQnty(0),
-					 cameraPosition(0, 0, -1), desperate(false), finalFacing(-1), finalAction(false), number(0), sprayTargeting(false) {}
+					 cameraPosition(0, 0, -1), desperate(false), finalFacing(-1), finalAction(false), number(0), sprayTargeting(false) { }
 
 	/// Get move type
 	BattleActionMove getMoveType() const
@@ -146,7 +147,6 @@ private:
 	bool _endTurnRequested;
 	bool _endConfirmationHandled;
 	bool _allEnemiesNeutralized;
-	int _piercePower;
 
 	helper::SingleRun _endTurnProcessed;
 	helper::SingleRun _triggerProcessed;
@@ -238,10 +238,6 @@ public:
 	void moveDirection(BattleUnit* unit, int dir);
 	/// Turns a unit to face a given direction (0-7).
 	void turnUnit(BattleUnit* unit, int dir);
-	// Get current piercing power of projectile
-	int getPiercePower() const;
-	// Set current piercing power of projectile
-	void setPiercePower(int power = 0);
 	/// Requests the end of the turn (wait for explosions etc to really end the turn).
 	void requestEndTurn(bool askForConfirmation);
 	/// Sets the TU reserved type.

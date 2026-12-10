@@ -20,6 +20,8 @@
 #include <unordered_set>
 #include "BattleState.h"
 #include "Position.h"
+#include <utility>
+#include <vector>
 
 namespace OpenXcom
 {
@@ -28,6 +30,7 @@ class BattlescapeGame;
 class BattleUnit;
 class BattleItem;
 class Tile;
+class Projectile;
 
 /**
  * A projectile state.
@@ -37,13 +40,36 @@ class ProjectileFlyBState : public BattleState
 private:
 	BattleUnit *_unit;
 	BattleItem *_ammo, *_ammoOp, *_weaponAct, *_weaponOp;
-	Position _origin, _targetVoxel, _originVoxel;
-	int _projectileImpact;
+	Position _origin, _targetVoxel, _originVoxel, _baseTargetVoxel;
 	int _range;
 	/// Tries to create a projectile sprite.
 	bool createNewProjectile();
 	bool _initialized, _targetFloor;
-
+	// Single projectile group
+	struct GroupRound
+	{
+		Projectile *projectile = nullptr;
+		int impact = 0;
+		BattleAction action;
+		BattleItem *ammo = nullptr;
+		bool landed = false;
+	};
+	std::vector<GroupRound> _group {};
+	bool _groupHits = false;
+	// Create projectile routine
+	bool spawnGunShot(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, double accuracyDivider, bool useCustomOrigin, std::vector<GroupRound> &out);
+	// Shotgun pellets creatine routine
+	void traceGunPellets(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, std::vector<GroupRound> &out);
+	// Projectile sync at map
+	void syncMapProjectiles();
+	// Projectile fly processing
+	bool flyGroup();
+	// Projectile landing (finishing fly) processing
+	void landGroupRound(GroupRound &round);
+	// Projectile group finalizing 'n' handling
+	void endGroup(GroupRound *carrier);
+	// Clear projectile group
+	void cleanupGroup();
 public:
 	/// Creates a new ProjectileFly class
 	ProjectileFlyBState(BattlescapeGame *parent, BattleAction action);
@@ -66,8 +92,7 @@ public:
 	void setOriginVoxel(const Position& pos);
 	/// Set the boolean flag to angle a blaster bomb towards the floor.
 	void targetFloor();
-	void projectileHitUnit(Position pos);
-
+	static void projectileHitUnit(BattlescapeGame *parent, const BattleAction &action, BattleItem *ammo, Position pos);
 };
 
 }

@@ -107,7 +107,7 @@ namespace OpenXcom
 Map::Map(Game *game, int width, int height, int x, int y, int visibleMapHeight) : InteractiveSurface(width, height, x, y),
 	_game(game), _isTFTD(false), _arrow(0), _altArrow(0), _scanArrow(0), _anyIndicator(false), _isAltPressed(false), _isCtrlPressed(false),
 	_selectorX(0), _selectorY(0), _mouseX(0), _mouseY(0), _cursorType(CT_NORMAL), _cursorSize(1), _animFrame(0),
-	_projectile(0), _followProjectile(true), _projectileInFOV(false), _explosionInFOV(false), _launch(false), _visibleMapHeight(visibleMapHeight),
+	_followProjectile(true), _projectileInFOV(false), _explosionInFOV(false), _launch(false), _visibleMapHeight(visibleMapHeight),
 	_unitDying(false), _smoothingEngaged(false), _flashScreen(false), _bgColor(15), _projectileSet(0), _showObstacles(false), _showInfoOnCursor(false)
 {
 	// TODO: extract to a better place later
@@ -255,6 +255,11 @@ Map::~Map()
 	delete _message;
 	delete _camera;
 	delete _txtAccuracy;
+
+	for (Projectile* stray : _strays)
+	{
+		delete stray;
+	}
 }
 
 /**
@@ -287,7 +292,7 @@ void Map::init()
 	_altArrow = _game->getMod()->getSurface("arrow", false) ? _game->getMod()->getSurface("arrow", false) : _arrow;
 	_scanArrow = _game->getMod()->getSurface("scanArrow", false) ? _game->getMod()->getSurface("scanArrow", false) : _arrow;
 
-	_projectile = 0;
+	_projectiles.clear();
 	if (_save->getDepth() == 0)
 	{
 		_projectileSet = _game->getMod()->getSurfaceSet("Projectiles");
@@ -335,6 +340,11 @@ void Map::think()
  */
 void Map::draw()
 {
+	if (!_strays.empty())
+	{
+		_redraw = true;
+	}
+
 	if (!_redraw)
 	{
 		return;
@@ -357,14 +367,22 @@ void Map::draw()
 	Tile *t;
 
 	_projectileInFOV = _save->getDebugMode();
-	if (_projectile)
+	auto checkBulletFOV = [&](const Projectile* p)
 	{
-		t = _save->getTile(_projectile->getPosition(0).toTile());
-		if (_save->getSide() == FACTION_PLAYER || (t && t->getVisible()))
+		if (!p)
+			return;
+		Tile* pt = _save->getTile(p->getPosition(0).toTile());
+		if (_save->getSide() == FACTION_PLAYER || (pt && pt->getVisible()))
 		{
 			_projectileInFOV = true;
 		}
+	};
+
+	for (const Projectile* proj : _projectiles)
+	{
+		checkBulletFOV(proj);
 	}
+
 	_explosionInFOV = _save->getDebugMode();
 	if (!_explosions.empty())
 	{
@@ -795,6 +813,8 @@ void Map::drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Posit
  */
 void Map::drawTerrain(Surface *surface)
 {
+	moveStrays();
+
 	if (Options::oxceFOW)
 		_save->updateVisibleTiles();
 
@@ -833,7 +853,6 @@ void Map::drawTerrain(Surface *surface)
 			if (flyUnit && !flyUnit->isOut() && (flyUnit->getVisible() || _save->getDebugMode()) && flyUnit->isFloating())
 			{
 				const int size = flyUnit->getArmor()->getSize();
-				int unitZ = flyUnit->getPosition().z;
 
 				for (int x = 0; x < size; ++x)
 				{
@@ -841,35 +860,31 @@ void Map::drawTerrain(Surface *surface)
 					{
 						const int currentX = flyUnit->getPosition().x + x;
 						const int currentY = flyUnit->getPosition().y + y;
-						int targetTileZ = 0;
+						const int underZ = flyUnit->getPosition().z - 1;
 
-						for (int z = unitZ - 1; z > 0; --z)
+						for (int z = underZ; z >= 0; --z)
 						{
-							Tile* checkTile = _save->getTile(Position(currentX, currentY, z));
+							const Position pos = Position(currentX, currentY, z);
+							const Tile* checkTile = _save->getTile(pos);
+
 							if (checkTile)
 							{
-
-								if ( (checkTile->getMapData(O_FLOOR) && !checkTile->getMapData(O_FLOOR)->isNoFloor()) ||
-									  checkTile->getMapData(O_OBJECT) || checkTile->getOverlappingUnit(_save) )
+								if ( checkTile->getMapData(O_FLOOR) && !checkTile->getMapData(O_FLOOR)->isNoFloor() ||
+									 checkTile->getMapData(O_OBJECT) ||
+									 checkTile->getOverlappingUnit(_save) && checkTile->getOverlappingUnit(_save) != flyUnit )
 								{
-									targetTileZ = z;
+									int shadePower = (underZ - z == 1) ? 2 : 1;
+
+									if (Options::floatUnitBobNShade == 4 && flyUnit->getArmor()->canFloatBob())
+										shadePower = getArrowBobForFrame((_animFrame + flyUnit->getId()) * (flyUnit->isSmallUnit() ? 0.5 : 0.45)) + 1;
+
+									const int tileIndex = _save->getTileIndex(pos);
+
+									if (_shadeTileMap[tileIndex] < shadePower)
+										_shadeTileMap[tileIndex] = shadePower;
 									break;
 								}
 							}
-						}
-
-						const Position shadePos = Position(currentX, currentY, targetTileZ);
-
-						if (_save->getTile(shadePos))
-						{
-							int tileIndex = _save->getTileIndex(shadePos);
-							int heightDistance = unitZ - targetTileZ;
-							int shadePower = (heightDistance == 1) ? 2 : 1;
-
-							if (Options::floatUnitBobNShade == 4 && flyUnit->getArmor()->canFloatBob())
-								shadePower = getArrowBobForFrame((_animFrame + flyUnit->getId()) * (flyUnit->isSmallUnit() ? 0.5 : 0.45)) + 1;
-
-							if (_shadeTileMap[tileIndex] < shadePower) _shadeTileMap[tileIndex] = shadePower;
 						}
 					}
 				}
@@ -923,16 +938,26 @@ void Map::drawTerrain(Surface *surface)
 			}
 		}
 		
-		if (Options::dynamicFlash > 1 && _projectile && _projectileInFOV)
+		if (Options::dynamicFlash > 1 && !_projectiles.empty() && _projectileInFOV)
 		{	// Projectile light. thowing flares are included. Should to add any throwing items too ?
-			const bool ammoGlow = _projectile->getAmmo() && _projectile->getAmmo()->getRules()->getFlashRadius();
-			const bool isFlare = _projectile->getItem() && _projectile->getItem()->getRules()->getBattleType() == BT_FLARE;
-
-			if (ammoGlow || isFlare)
+			auto lightProjectile = [&](const Projectile* proj)
 			{
-				const Position projTilePos = _projectile->getPosition().toTile();
-				const int radius = isFlare ? (int)(_projectile->getItem()->getRules()->getPower() * 0.25) : _projectile->getAmmo()->getRules()->getFlashRadius();
-				handleLight(radius, projTilePos);
+				if (!proj)	return;
+
+				const bool ammoGlow = proj->getAmmo() && proj->getAmmo()->getRules()->getFlashRadius();
+				const bool isFlare = proj->getItem() && proj->getItem()->getRules()->getBattleType() == BT_FLARE;
+
+				if (ammoGlow || isFlare)
+				{
+					const Position projTilePos = proj->getPosition().toTile();
+					const int radius = isFlare ? (int)(proj->getItem()->getRules()->getPower() * 0.25) : proj->getAmmo()->getRules()->getFlashRadius();
+					handleLight(radius, projTilePos);
+				}
+			};
+
+			for (const Projectile* proj : _projectiles)
+			{
+				lightProjectile(proj);
 			}
 		}
 	}
@@ -975,44 +1000,40 @@ void Map::drawTerrain(Surface *surface)
 	// if we got bullet, follow the lead projectile with the camera
 	if (!_projectiles.empty())
 	{
-		int part = _projectile->getItem() ? 0 : BULLET_SPRITES-1;
+		Projectile* lead = _projectiles.front();
+		int part = lead->getItem() ? 0 : BULLET_SPRITES - 1;
 		for (int i = 0; i <= part; ++i)
 		{
-			if (_projectile->getPosition(1-i).x < bulletLowX)
-				bulletLowX = _projectile->getPosition(1-i).x;
-			if (_projectile->getPosition(1-i).y < bulletLowY)
-				bulletLowY = _projectile->getPosition(1-i).y;
-			if (_projectile->getPosition(1-i).z < bulletLowZ)
-				bulletLowZ = _projectile->getPosition(1-i).z;
-			if (_projectile->getPosition(1-i).x > bulletHighX)
-				bulletHighX = _projectile->getPosition(1-i).x;
-			if (_projectile->getPosition(1-i).y > bulletHighY)
-				bulletHighY = _projectile->getPosition(1-i).y;
-			if (_projectile->getPosition(1-i).z > bulletHighZ)
-				bulletHighZ = _projectile->getPosition(1-i).z;
+			if (lead->getPosition(1 - i).x < bulletLowX)
+				bulletLowX = lead->getPosition(1 - i).x;
+			if (lead->getPosition(1 - i).y < bulletLowY)
+				bulletLowY = lead->getPosition(1 - i).y;
+			if (lead->getPosition(1 - i).z < bulletLowZ)
+				bulletLowZ = lead->getPosition(1 - i).z;
+			if (lead->getPosition(1 - i).x > bulletHighX)
+				bulletHighX = lead->getPosition(1 - i).x;
+			if (lead->getPosition(1 - i).y > bulletHighY)
+				bulletHighY = lead->getPosition(1 - i).y;
+			if (lead->getPosition(1 - i).z > bulletHighZ)
+				bulletHighZ = lead->getPosition(1 - i).z;
 		}
-		// divide by 16 to go from voxel to tile position
-		bulletLowX = bulletLowX / 16;
-		bulletLowY = bulletLowY / 16;
-		bulletLowZ = bulletLowZ / 24;
-		bulletHighX = bulletHighX / 16;
-		bulletHighY = bulletHighY / 16;
-		bulletHighZ = bulletHighZ / 24;
+		bulletLowX /= 16;
+		bulletLowY /= 16;
+		bulletLowZ /= 24;
+		bulletHighX /= 16;
+		bulletHighY /= 16;
+		bulletHighZ /= 24;
 
-		// if the projectile is outside the viewport - center it back on it
-		_camera->convertVoxelToScreen(_projectile->getPosition(), &bulletPositionScreen);
+		_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
 
 		if (_projectileInFOV && _followProjectile)
 		{
 			Position newCam = _camera->getMapOffset();
-			if (newCam.z != bulletHighZ) //switch level
+			if (newCam.z != bulletHighZ)
 			{
 				newCam.z = bulletHighZ;
-				if (_projectileInFOV)
-				{
-					_camera->setMapOffset(newCam);
-					_camera->convertVoxelToScreen(_projectile->getPosition(), &bulletPositionScreen);
-				}
+				_camera->setMapOffset(newCam);
+				_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
 			}
 			if (_smoothCamera)
 			{
@@ -1020,10 +1041,10 @@ void Map::drawTerrain(Surface *surface)
 				{
 					_launch = false;
 					if ((bulletPositionScreen.x < 1 || bulletPositionScreen.x > surface->getWidth() - 1 ||
-						bulletPositionScreen.y < 1 || bulletPositionScreen.y > _visibleMapHeight - 1))
+						 bulletPositionScreen.y < 1 || bulletPositionScreen.y > _visibleMapHeight - 1))
 					{
 						_camera->centerOnPosition(Position(bulletLowX, bulletLowY, bulletHighZ), false);
-						_camera->convertVoxelToScreen(_projectile->getPosition(), &bulletPositionScreen);
+						_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
 					}
 				}
 				if (!_smoothingEngaged)
@@ -1065,11 +1086,46 @@ void Map::drawTerrain(Surface *surface)
 						_camera->jumpXY(0, -_visibleMapHeight);
 						enough = false;
 					}
-					_camera->convertVoxelToScreen(_projectile->getPosition(), &bulletPositionScreen);
-				}
-				while (!enough);
+					_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
+				} while (!enough);
 			}
 		}
+	}
+
+	struct BulletSpan
+	{
+		const Projectile* bullet;
+		int lowX, lowY, highX, highY;
+	};
+	std::vector<BulletSpan> bulletsToDraw;
+	auto addBulletSpan = [&](const Projectile* b)
+	{
+		if (!b || b->getItem())
+			return;
+		BulletSpan span{b, 16000, 16000, 0, 0};
+		for (int i = 0; i < BULLET_SPRITES; ++i)
+		{
+			const Position p = b->getPosition(1 - i);
+			span.lowX = std::min(span.lowX, (int)p.x);
+			span.lowY = std::min(span.lowY, (int)p.y);
+			span.highX = std::max(span.highX, (int)p.x);
+			span.highY = std::max(span.highY, (int)p.y);
+		}
+		span.lowX /= 16;
+		span.lowY /= 16;
+		span.highX /= 16;
+		span.highY /= 16;
+		bulletsToDraw.push_back(span);
+	};
+
+	for (const Projectile* proj : _projectiles)
+	{
+		addBulletSpan(proj);
+	}
+
+	for (const Projectile* stray : _strays)
+	{
+		addBulletSpan(stray);
 	}
 
 	// get corner map coordinates to give rough boundaries in which tiles to redraw are
@@ -1371,69 +1427,62 @@ void Map::drawTerrain(Surface *surface)
 					}
 
 					// check if we got bullet && it is in Field Of View
-					if (_projectile && _projectileInFOV)
+					if ((!_projectiles.empty() || !_strays.empty()) && _projectileInFOV)
 					{
 						tmpSurface = nullptr;
-						BattleItem* item = _projectile->getItem();
-						if (item)
+						for (const Projectile* proj : _projectiles)
 						{
-							Position voxelPos = _projectile->getPosition();
+							BattleItem* item = proj->getItem();
+							if (!item)
+								continue;
+
+							Position voxelPos = proj->getPosition();
 							// draw shadow on the floor
 							voxelPos.z = _save->getTileEngine()->castedShade(voxelPos);
 							if (voxelPos.x / 16 >= itX &&
 								voxelPos.y / 16 >= itY &&
-								voxelPos.x / 16 <= itX+1 &&
-								voxelPos.y / 16 <= itY+1 &&
+								voxelPos.x / 16 <= itX + 1 &&
+								voxelPos.y / 16 <= itY + 1 &&
 								voxelPos.z / 24 == itZ &&
 								_save->getTileEngine()->isVoxelVisible(voxelPos))
 							{
 								_camera->convertVoxelToScreen(voxelPos, &bulletPositionScreen);
-
-								itemSprite.drawShadow(item,
-									bulletPositionScreen.x - 16,
-									bulletPositionScreen.y - 26
-								);
+								itemSprite.drawShadow(item, bulletPositionScreen.x - 16, bulletPositionScreen.y - 26);
 							}
 
-							voxelPos = _projectile->getPosition();
+							voxelPos = proj->getPosition();
 							// draw thrown object
 							if (voxelPos.x / 16 >= itX &&
 								voxelPos.y / 16 >= itY &&
-								voxelPos.x / 16 <= itX+1 &&
-								voxelPos.y / 16 <= itY+1 &&
+								voxelPos.x / 16 <= itX + 1 &&
+								voxelPos.y / 16 <= itY + 1 &&
 								voxelPos.z / 24 == itZ &&
 								_save->getTileEngine()->isVoxelVisible(voxelPos))
 							{
 								_camera->convertVoxelToScreen(voxelPos, &bulletPositionScreen);
-
-								itemSprite.draw(item,
-									bulletPositionScreen.x - 16,
-									bulletPositionScreen.y - 26,
-									tileShade
-								);
+								itemSprite.draw(item, bulletPositionScreen.x - 16, bulletPositionScreen.y - 26, tileShade);
 							}
 						}
-						else
+
+						if (!bulletsToDraw.empty())
 						{
-							// draw bullet on the correct tile
-							if (itX >= bulletLowX && itX <= bulletHighX && itY >= bulletLowY && itY <= bulletHighY)
+							auto drawBullet = [&](const Projectile* bullet)
 							{
 								int begin = 0;
 								int end = BULLET_SPRITES;
 								int direction = 1;
-								if (_projectile->isReversed())
+								if (bullet->isReversed())
 								{
 									begin = BULLET_SPRITES - 1;
 									end = -1;
 									direction = -1;
 								}
-
 								for (int i = begin; i != end; i += direction)
 								{
-									tmpSurface = _projectileSet->getFrame(_projectile->getParticle(i));
+									tmpSurface = _projectileSet->getFrame(bullet->getParticle(i));
 									if (tmpSurface)
 									{
-										Position voxelPos = _projectile->getPosition(1-i);
+										Position voxelPos = bullet->getPosition(1 - i);
 										// draw shadow on the floor
 										voxelPos.z = _save->getTileEngine()->castedShade(voxelPos);
 										if (voxelPos.x / 16 == itX &&
@@ -1448,7 +1497,7 @@ void Map::drawTerrain(Surface *surface)
 										}
 
 										// draw bullet itself
-										voxelPos = _projectile->getPosition(1-i);
+										voxelPos = bullet->getPosition(1 - i);
 										if (voxelPos.x / 16 == itX &&
 											voxelPos.y / 16 == itY &&
 											voxelPos.z / 24 == itZ &&
@@ -1460,6 +1509,14 @@ void Map::drawTerrain(Surface *surface)
 											Surface::blitRaw(surface, tmpSurface, bulletPositionScreen.x, bulletPositionScreen.y, 0, false, _nvColor);
 										}
 									}
+								}
+							};
+
+							for (const BulletSpan& span : bulletsToDraw)
+							{
+								if (itX >= span.lowX && itX <= span.highX && itY >= span.lowY && itY <= span.highY)
+								{
+									drawBullet(span.bullet);
 								}
 							}
 						}
@@ -2846,31 +2903,65 @@ CursorType Map::getCursorType() const
 }
 
 /**
- * Puts a projectile sprite on the map.
- * @param projectile Projectile to place.
+ * Puts active projectile sprites on the map.
+ * @param projectiles Projectiles to place.
  */
-void Map::setProjectile(Projectile *projectile)
+void Map::setProjectiles(std::vector<Projectile*> projectiles)
 {
-	_projectile = projectile;
-	if (projectile && Options::battleSmoothCamera)
+	const bool wasEmpty = _projectiles.empty();
+	_projectiles = std::move(projectiles);
+	if (wasEmpty && !_projectiles.empty() && Options::battleSmoothCamera)
 	{
 		_launch = true;
 	}
 }
 
-/**
- * Gets the current projectile sprite on the map.
- * @return Projectile or 0 if there is no projectile sprite on the map.
- */
-Projectile *Map::getProjectile() const
+/// Hands off-map pellets over to fly out on their own while the next turn or shot goes on.
+void Map::addStrays(std::vector<Projectile*>& strays)
 {
-	return _projectile;
+	_strays.insert(_strays.end(), strays.begin(), strays.end());
+	strays.clear();
+}
+
+void Map::moveStrays()
+{
+	if (_strays.empty())
+	{
+		_strayTick = 0;
+		return;
+	}
+	const Uint32 now = SDL_GetTicks();
+	const int steps = _strayTick ? std::min(4, (int)((now - _strayTick) * 60 / 1000)) : 1;
+	if (steps <= 0)
+		return;
+	_strayTick = now;
+	for (size_t i = 0; i < _strays.size();)
+	{
+		bool alive = true;
+		for (int s = 0; s < steps && alive; ++s)
+		{
+			alive = _strays[i]->move();
+		}
+		if (!alive)
+		{
+			delete _strays[i];
+			_strays[i] = _strays.back();
+			_strays.pop_back();
+		}
+		else
+		{
+			++i;
+		}
+	}
+}
+
 void Map::animateExplosions()
 {
 	if (_explosions.empty())
 	{
 		_explosionTick = 0;
 		return;
+	}
 	const Uint32 now = SDL_GetTicks();
 	if (_explosionTick && now - _explosionTick < 50) // ( DEFAULT_ANIM_SPEED / 2)
 	{

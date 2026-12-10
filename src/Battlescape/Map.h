@@ -94,10 +94,13 @@ class Map : public InteractiveSurface
 	int _cacheAccuracy; // -1 = unknown
 	int _cacheAccuracyTextColor = -1;
 	int _animFrame;
-	Projectile *_projectile;
 	bool _followProjectile;
 	bool _projectileInFOV;
+	std::vector<Projectile*> _projectiles {};
+	std::vector<Projectile*> _strays {};
+	Uint32 _strayTick = 0;
 	Uint32 _explosionTick = 0;
+	void moveStrays();
 	void animateExplosions();
 	std::list<Explosion *> _explosions;
 	std::vector<std::vector<Particle>> _vaporParticlesInit;
@@ -160,15 +163,18 @@ class Map : public InteractiveSurface
 	void setCursorType(CursorType type, int size = 1);
 	/// Gets the 3D cursor type.
 	CursorType getCursorType() const;
-
-	/// Sets projectile.
-	void setProjectile(Projectile *projectile);
-	/// Gets projectile.
-	Projectile *getProjectile() const;
+	/// Sets active projectiles.
+	void setProjectiles(std::vector<Projectile*> projectiles);
+	/// Clears active projectiles.
+	void clearProjectiles() { _projectiles.clear(); }
+	/// Gets lead projectile (for compatibility with BattlescapeState).
+	Projectile *getProjectile() const { return _projectiles.empty() ? nullptr : _projectiles.front(); }
 	/// Sets follow projectile flag.
 	void setFollowProjectile(bool followProjectile) { _followProjectile = followProjectile; }
 	/// Gets follow projectile flag.
 	bool getFollowProjectile() const { return _followProjectile; }
+	/// Hands off-map Shotgun pellets over to fly out on their own while the next turn or shot goes on.
+	void addStrays(std::vector<Projectile*> &strays);
 	/// Gets alt pressed flag.
 	bool isAltPressed() const { return _isAltPressed; }
 	/// Gets ctrl pressed flag.

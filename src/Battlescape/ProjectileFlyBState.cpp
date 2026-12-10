@@ -46,11 +46,11 @@ namespace OpenXcom
 /**
  * Sets up an ProjectileFlyBState.
  */
-ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame* parent, BattleAction action, Position origin, int range) : BattleState(parent, action), _unit(0), _ammo(0), _ammoOp(0), _weaponAct(0), _weaponOp(0), _origin(origin), _originVoxel(-1, -1, -1), _projectileImpact(0), _range(range), _initialized(false), _targetFloor(false)
+ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame* parent, BattleAction action, Position origin, int range) : BattleState(parent, action), _unit(0), _ammo(0), _ammoOp(0), _weaponAct(0), _weaponOp(0), _origin(origin), _originVoxel(-1, -1, -1), _range(range), _initialized(false), _targetFloor(false)
 {
 }
 
-ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame* parent, BattleAction action) : BattleState(parent, action), _unit(0), _ammo(0), _ammoOp(0), _weaponAct(0), _weaponOp(0), _origin(action.actor->getPosition()), _originVoxel(-1, -1, -1), _projectileImpact(0), _range(0), _initialized(false), _targetFloor(false)
+ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame* parent, BattleAction action) : BattleState(parent, action), _unit(0), _ammo(0), _ammoOp(0), _weaponAct(0), _weaponOp(0), _origin(action.actor->getPosition()), _originVoxel(-1, -1, -1), _range(0), _initialized(false), _targetFloor(false)
 {
 }
 
@@ -59,6 +59,7 @@ ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame* parent, BattleAction a
  */
 ProjectileFlyBState::~ProjectileFlyBState()
 {
+	cleanupGroup();
 }
 
 /**
@@ -447,6 +448,8 @@ void ProjectileFlyBState::init()
 		}
 	}
 
+	_baseTargetVoxel = _targetVoxel;
+
 	if (createNewProjectile())
 	{
 		auto conf = weapon->getActionConf(_action.type);
@@ -475,117 +478,68 @@ void ProjectileFlyBState::init()
 bool ProjectileFlyBState::createNewProjectile()
 {
 	++_action.autoShotCounter;
-
-	/**********************\ 
-	* AKIMBO SHOTS SECTION *
-	\**********************/
-	if ( _action.type == BA_AKIMBOSHOT )
-	{	
-		BattleItem* ammoAct = _weaponAct ? _weaponAct->getAmmoForAction(_action.type, _unit->getFaction() != _parent->getSave()->getSide() ? nullptr : &_action.result) : 0;
-
-		if (!_weaponAct || !ammoAct || ammoAct->getAmmoQuantity() == 0)
-		{	// Prevent switching to "primary hand", if it has no weapon / no ammo
-			_action.actWeaponCounter = _action.actWeaponShotQnty;
-		}
-
-		if (!_weaponOp || !_ammoOp || _ammoOp->getAmmoQuantity() == 0)
-		{	// Prevent switching to opposite hand, if it has no weapon / no ammo
-			_action.opWeaponCounter = _action.opWeaponShotQnty;
-		}
-
-		if (_action.actWeaponCounter >= _action.actWeaponShotQnty && _action.opWeaponCounter >= _action.opWeaponShotQnty)
-		{	// All shots are done or impossible - stop shooting and let pass further handling to think() function
-			return false;
-		}
-
-		if ( _action.actWeaponCounter < _action.actWeaponShotQnty &&
-			(_action.actWeaponCounter == _action.opWeaponCounter || _action.opWeaponCounter >= _action.opWeaponShotQnty) )
-		{	// Proper hand-weapon switching mechanic (and ammo too) for further shot
-			++_action.actWeaponCounter;
-			_action.weapon = _weaponAct;
-			_ammo = ammoAct;
-		}
-		else
-		{
-			++_action.opWeaponCounter;
-			_action.weapon = _weaponOp;
-			_ammo = _ammoOp;
-		}
-	}
-
-	// pWWWa: pierceType power (capacity) redefining;
-	if (_ammo && _ammo->getRules()->getPierceType() && !(_action.type == BA_LAUNCH && _unit->getPosition() != _origin))
-	{
-		if (!_ammo->getRules()->getPiercePowerCap())
-		{
-			_parent->setPiercePower( _action.weapon && _action.weapon->getRules()->getIgnoreAmmoPower()
-								   ? _action.weapon->getRules()->getPowerBonus(BattleActionAttack{}) 
-								   : _ammo->getRules()->getPowerBonus(BattleActionAttack{}) );
-		}
-		else
-		{
-			_parent->setPiercePower(_ammo->getRules()->getPiercePowerCap());
-		}
-
-		for (BattleUnit *bu : *_parent->getSave()->getUnits())
-		{	// refresh pierced mark for units
-			bu->setPiercedState(false);
-		}
-	}
+	double accuracyDivider = !_parent->getPanicHandled() ? 200.0 : 100.0;
 
 	// Special handling for "spray" auto attack, get target positions from the action's waypoints, starting from the back
-	if (_action.sprayTargeting)
-	{
-		// Since we're just spraying, target the middle of the tile
-		_targetVoxel = _action.waypoints.back();
-		Position targetPosition = _targetVoxel.toTile();
+	Position partnerTargetVoxel = _baseTargetVoxel;
 
-		// The waypoint targeting is possibly out of range of the gun, so move the voxel to the max range of the gun if it is
-		int distanceSq = _action.actor->distance3dToPositionSq(targetPosition);
-		if (_action.weapon->getRules()->isOutOfRange(distanceSq))
+	if (_action.sprayTargeting && !_action.waypoints.empty())
+	{
+		auto popNextSprayVoxel = [&](BattleItem* gun) -> Position
 		{
-			Position actorPosition = _action.actor->getPosition();
-			int maxRange = _action.weapon->getRules()->getMaxRange();
-			int distance = (int)std::ceil(sqrt(float(distanceSq)));
-			_targetVoxel = (actorPosition + (targetPosition - actorPosition) * maxRange / distance).toVoxel() + TileEngine::voxelTileCenter;
-			targetPosition = _targetVoxel.toTile();
+			if (_action.waypoints.empty())
+			{
+				return _baseTargetVoxel;
+			}
+
+			Position vox = _action.waypoints.back();
+			_action.waypoints.pop_back();
+			Position targetPosition = vox.toTile();
+			int distanceSq = _action.actor->distance3dToPositionSq(targetPosition);
+			if (gun && gun->getRules()->isOutOfRange(distanceSq))
+			{
+				Position actorPosition = _action.actor->getPosition();
+				int maxRange = gun->getRules()->getMaxRange();
+				int distance = (int)std::ceil(sqrt(float(distanceSq)));
+				vox = (actorPosition + (targetPosition - actorPosition) * maxRange / distance).toVoxel() + TileEngine::voxelTileCenter;
+			}
+			return vox;
+		};
+
+		if (_action.type != BA_AKIMBOSHOT || _action.actWeaponCounter < _action.actWeaponShotQnty)
+		{
+			_targetVoxel = _baseTargetVoxel = popNextSprayVoxel(_action.type == BA_AKIMBOSHOT ? _weaponAct : _action.weapon);
+		}
+		if (_action.type == BA_AKIMBOSHOT && _action.opWeaponCounter < _action.opWeaponShotQnty)
+		{
+			partnerTargetVoxel = popNextSprayVoxel(_weaponOp);
+			if (_action.actWeaponCounter >= _action.actWeaponShotQnty)
+			{
+				_targetVoxel = _baseTargetVoxel = partnerTargetVoxel;
+			}
+		}
+		else
+		{
+			partnerTargetVoxel = _baseTargetVoxel;
 		}
 
-		// Turn at the end (to a potentially modified target position)
-		_unit->lookAt(targetPosition, _unit->getTurretType() != -1);
+		_unit->lookAt(partnerTargetVoxel.toTile(), _unit->getTurretType() != -1);
 		while (_unit->getStatus() == STATUS_TURNING)
 		{
 			_unit->turn(_unit->getTurretType() != -1);
 		}
-
-		_action.waypoints.pop_back();
 	}
 
-	// create a new projectile
-	Projectile *projectile = new Projectile(_parent->getMod(), _parent->getSave(), _action, _origin, _targetVoxel, _ammo);
+	cleanupGroup();
 
-	// add the projectile on the map
-	_parent->getMap()->setProjectile(projectile);
-
-	// set the speed of the state think cycle to 16 ms (roughly one think cycle per frame)
-	_parent->setStateInterval(1000/60);
-
-	// let it calculate a trajectory
-	_projectileImpact = V_EMPTY;
-
-	double accuracyDivider = 100.0;
-	// berserking units are half as accurate
-	if (!_parent->getPanicHandled())
-	{
-		accuracyDivider = 200.0;
-	}
-
-	auto attack = BattleActionAttack::GetAferShoot(_action, _ammo);
 	if (_action.type == BA_THROW)
 	{
-		_projectileImpact = projectile->calculateThrow(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
-		const RuleItem *ruleItem = _action.weapon->getRules();
-		if (_projectileImpact == V_FLOOR || _projectileImpact == V_UNIT || _projectileImpact == V_OBJECT || _projectileImpact == V_WESTWALL || _projectileImpact == V_NORTHWALL || _projectileImpact == V_EMPTY)
+		Projectile* projectile = new Projectile(_parent->getMod(), _parent->getSave(), _action, _origin, _targetVoxel, nullptr);
+		auto attack = BattleActionAttack::GetAferShoot(_action, nullptr);
+		int impact = projectile->calculateThrow(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
+		const RuleItem* ruleItem = _action.weapon->getRules();
+
+		if (impact != V_OUTOFBOUNDS)
 		{
 			if (_unit->getFaction() != FACTION_PLAYER && ruleItem->isGrenadeOrProxy())
 			{
@@ -603,106 +557,80 @@ bool ProjectileFlyBState::createNewProjectile()
 				// vanilla compatibility (throwing anything anywhere gives throwing exp)
 				_unit->addThrowingExp();
 			}
+			_group.push_back(GroupRound{projectile, impact, _action, nullptr, false});
 		}
 		else
 		{
 			// unable to throw here
 			delete projectile;
-			_parent->getMap()->setProjectile(0);
+			_parent->getMap()->clearProjectiles();
 			_action.result = "STR_UNABLE_TO_THROW_HERE";
 			_action.clearTU();
 			_parent->popState();
 			return false;
 		}
 	}
-	else if (_action.weapon->getArcingShot(_action.type)) // special code for the "spit" trajectory
+	else if (_action.type == BA_AKIMBOSHOT)
 	{
-		_projectileImpact = projectile->calculateThrow(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
-		if (_projectileImpact != V_EMPTY && _projectileImpact != V_OUTOFBOUNDS)
+		BattleItem* ammoAct = _weaponAct ? _weaponAct->getAmmoForAction(_action.type, _unit->getFaction() != _parent->getSave()->getSide() ? nullptr : &_action.result) : nullptr;
+		BattleItem* ammoOp = _weaponOp ? _weaponOp->getAmmoForAction(_action.type, _unit->getFaction() != _parent->getSave()->getSide() ? nullptr : &_action.result) : nullptr;
+
+		const bool canAct = _weaponAct && ammoAct && ammoAct->getAmmoQuantity() > 0 && _action.actWeaponCounter < _action.actWeaponShotQnty;
+		const bool canOp = _weaponOp && ammoOp && ammoOp->getAmmoQuantity() > 0 && _action.opWeaponCounter < _action.opWeaponShotQnty;
+
+		if (!canAct && !canOp)
 		{
-			// set the soldier in an aiming position
-			_unit->aim(true);
-			// and we have a lift-off
-			if (_ammo && _ammo->getRules()->getFireSound() != Mod::NO_SOUND)
-			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _ammo->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
-			}
-			else if (_action.weapon->getRules()->getFireSound() != Mod::NO_SOUND)
-			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _action.weapon->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
-			}
-			if (_action.type != BA_LAUNCH)
-			{
-				_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
-			}
-		}
-		else
-		{
-			// no line of fire
-			delete projectile;
-			_parent->getMap()->setProjectile(0);
-			if (_parent->getPanicHandled())
-			{
-				_action.result = "STR_NO_TRAJECTORY";
-			}
-			_unit->abortTurn();
-			_parent->popState();
+			_action.actWeaponCounter = _action.actWeaponShotQnty;
+			_action.opWeaponCounter = _action.opWeaponShotQnty;
 			return false;
+		}
+
+		_action.weapon = _weaponAct;
+		_ammo = ammoAct;
+		BattleAction partnerAction = _action;
+		partnerAction.weapon = _weaponOp;
+		_ammoOp = ammoOp;
+
+		if (canAct)
+		{
+			++_action.actWeaponCounter;
+			spawnGunShot(_action, _ammo, _baseTargetVoxel, accuracyDivider, true, _group);
+		}
+		if (canOp)
+		{
+			++_action.opWeaponCounter;
+			spawnGunShot(partnerAction, _ammoOp, partnerTargetVoxel, accuracyDivider, true, _group);
 		}
 	}
 	else
 	{
-
-		if (_originVoxel != TileEngine::invalid)
+		if (_action.type != BA_LAUNCH && (!_ammo || _ammo->getAmmoQuantity() == 0))
 		{
-			_projectileImpact = projectile->calculateTrajectory(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider, _originVoxel, false);
-		}
-		else
-		{
-			_projectileImpact = projectile->calculateTrajectory(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
-		}
-		if (_targetVoxel != TileEngine::invalid.toVoxel() && (_projectileImpact != V_EMPTY || _action.type == BA_LAUNCH))
-		{
-			// set the soldier in an aiming position
-			_unit->aim(true);
-			// and we have a lift-off
-			if (_ammo && _ammo->getRules()->getFireSound() != Mod::NO_SOUND)
-			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _ammo->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(projectile->getOrigin()));
-			}
-			else if (_action.weapon->getRules()->getFireSound() != Mod::NO_SOUND)
-			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _action.weapon->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(projectile->getOrigin()));
-			}
-			if (_action.type != BA_LAUNCH)
-			{
-				_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
-			}
-		}
-		else
-		{
-			// no line of fire
-			delete projectile;
-			_parent->getMap()->setProjectile(0);
-			if (_parent->getPanicHandled())
-			{
-				_action.result = "STR_NO_LINE_OF_FIRE";
-			}
-			_unit->abortTurn();
-			_parent->popState();
 			return false;
 		}
+		spawnGunShot(_action, _ammo, _baseTargetVoxel, accuracyDivider, false, _group);
 	}
 
-	if (_action.type != BA_THROW && _action.type != BA_LAUNCH)
-		_unit->getStatistics()->shotsFiredCounter++;
-
-	// hit log - new bullet
-	if (_action.actor)
+	if (_group.empty())
 	{
-		_parent->getSave()->appendToHitLog(HITLOG_NEW_SHOT, _action.actor->getFaction());
+		if (_parent->getPanicHandled())
+		{
+			_action.result = _action.weapon->getArcingShot(_action.type) ? "STR_NO_TRAJECTORY" : "STR_NO_LINE_OF_FIRE";
+		}
+		_unit->abortTurn();
+		_parent->popState();
+		return false;
 	}
 
+	// set the speed of the state think cycle to 16 ms (roughly one think cycle per frame)
+	_parent->setStateInterval(1000 / 60);
+	if (_action.type != BA_THROW)
+	{
+		_unit->aim(true);
+	}
+	_groupHits = false;
+	_unit->rememberXP();
+	syncMapProjectiles();
 	return true;
 }
 
@@ -712,6 +640,7 @@ bool ProjectileFlyBState::createNewProjectile()
 void ProjectileFlyBState::deinit()
 {
 	_parent->getMap()->setFollowProjectile(true); // turn back on when done shooting
+	_parent->getMap()->clearProjectiles();
 }
 
 /**
@@ -721,26 +650,17 @@ void ProjectileFlyBState::deinit()
  */
 void ProjectileFlyBState::think()
 {
-	/// checks if a weapon has any more shots to fire.
-	auto noMoreShotsToShoot = [this]()
-	{
-		 return _action.type != BA_AKIMBOSHOT
-			    ? (!_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) || !_action.weapon->getAmmoForAction(_action.type))
-			    : ( _action.actWeaponCounter >= _action.actWeaponShotQnty && _action.opWeaponCounter >= _action.opWeaponShotQnty);
-	};
 
 	_parent->getSave()->getBattleState()->clearMouseScrollingState();
-	/* TODO refactoring : store the projectile in this state, instead of getting it from the map each time? */
-	if (_parent->getMap()->getProjectile() == 0)
+	if (_group.empty())
 	{
 		bool hasFloor = _action.actor->haveNoFloorBelow() == false;
 		bool unitCanFly = _action.actor->getMovementType() == MT_FLY;
 
-		if ( ( _action.type != BA_AKIMBOSHOT
-			? (_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _ammo->getAmmoQuantity() != 0)
-			: (_action.actWeaponCounter < _action.actWeaponShotQnty || _action.opWeaponCounter < _action.opWeaponShotQnty) )
-			&& !_action.actor->isOut()
-			&& (hasFloor || unitCanFly) )
+		if ((_action.type != BA_AKIMBOSHOT
+				 ? (_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _ammo && _ammo->getAmmoQuantity() != 0)
+				 : (_action.actWeaponCounter < _action.actWeaponShotQnty || _action.opWeaponCounter < _action.opWeaponShotQnty)) &&
+			!_action.actor->isOut() && (hasFloor || unitCanFly))
 		{
 			createNewProjectile();
 			if (_action.cameraPosition.z != -1)
@@ -774,272 +694,7 @@ void ProjectileFlyBState::think()
 	}
 	else
 	{
-		auto attack = BattleActionAttack::GetAferShoot(_action, _ammo);
-
-		/***********************************\
-		* PIERCE THROUGH PROJECTILE SECTION *
-		\***********************************/
-		if (_ammo && _ammo->getRules()->getPierceType() && !_ammo->getRules()->getShotgunPellets() && _parent->getMap()->getProjectile())
-		{
-			Projectile *bullet = _parent->getMap()->getProjectile();
-			Tile *tile		   = _parent->getSave()->getTile(bullet->getPosition().toTile());
-			BattleUnit *victim = tile->getOverlappingUnit(_parent->getSave());
-			_projectileImpact  = _parent->getTileEngine()->voxelCheck(bullet->getPosition(), _unit);
-			auto dmgType	   = _ammo->getRules()->getDamageType()->isDirect()
-							   ? _ammo->getRules()->getDamageType()
-							   : _parent->getMod()->getDamageType(_ammo->getRules()->getPierceAOEDamageType());
-
-			if (_projectileImpact > V_EMPTY && _projectileImpact < V_OUTOFBOUNDS && !(_projectileImpact == V_UNIT && victim->isPierced()) && _parent->getPiercePower())
-			{	// Projectile faces something "tasty" on their way. Let prepare to hit
-				const int power = _action.weapon->getRules()->getIgnoreAmmoPower()
-								? _action.weapon->getRules()->getPowerBonus(attack) - _action.weapon->getRules()->getPowerRangeReduction(bullet->getDistance())
-								: _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(bullet->getDistance());
-
-				int piercePowerDercement = 0;
-
-				if (_projectileImpact == V_UNIT)
-				{	// ternary used for avoiding possible zero devision (etc. damage modifier == 0)
-					const int maxArmor = std::max({victim->getArmor(SIDE_FRONT), victim->getArmor(SIDE_REAR), victim->getArmor(SIDE_LEFT), victim->getArmor(SIDE_RIGHT)});
-
-					piercePowerDercement = (maxArmor * _ammo->getRules()->getDamageType()->ArmorEffectiveness + victim->getHealth()) /
-						                   (victim->getArmor()->getDamageModifier(dmgType->ResistType) ? victim->getArmor()->getDamageModifier(dmgType->ResistType) : 1);
-				}
-				else
-				{	// same zero divide avoidance method
-					piercePowerDercement = tile->getMapData((TilePart)_projectileImpact)->getArmor() / (dmgType->ToTile ? dmgType->ToTile : 1);
-				}
-				// hit processing
-				const int finalPower = (_ammo->getRules()->getPierceType() == 2) ? power : std::min(_parent->getPiercePower(), power);
-				_parent->getSave()->getTileEngine()->hit(attack, bullet->getPosition(), finalPower, dmgType);
-				_parent->setPiercePower(_parent->getPiercePower() - piercePowerDercement);
-
-				if (_projectileImpact == V_UNIT)
-				{	// let arrange further handling of impacted units
-					if (!_parent->areAllEnemiesNeutralized()) projectileHitUnit(bullet->getPosition());
-					_parent->checkForCasualties(dmgType, attack);
-					_parent->getSave()->reviveUnconsciousUnits(true);
-					_parent->convertInfected();
-					_parent->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED / 5); // Alt solution: _parent->setStateInterval(50/3)
-				}
-				else
-				{	// let arrange further handling of impacted HE terrain objects with queued dummy EBS
-					if (_parent->getSave()->getTileEngine()->checkForTerrainExplosions())
-						_parent->statePushNext(new ExplosionBState(_parent, bullet->getLastPositions(), BattleActionAttack{BA_NONE, attack.attacker}, tile, false, 0, 0));
-				}
-			}
-			else
-			{	// do not spawn hit animation at the end of map, blaster bomb can to continue their next waypoint journey 
-				_projectileImpact = _action.type == BA_LAUNCH && _action.waypoints.size() > 1 ? V_EMPTY : V_OUTOFBOUNDS;
-			}
-		}
-
-		if (_action.type != BA_THROW && _ammo && _ammo->getRules()->getShotgunPellets() != 0)
-		{
-			// shotgun pellets move to their terminal location instantly as fast as possible
-			_parent->getMap()->getProjectile()->skipTrajectory();
-		}
-		if (!_parent->getMap()->getProjectile()->move())
-		{
-			/********************************\
-			* PROJECTILE RANGE EVENT SECTION *
-			\********************************/
-			if (_ammo && _ammo->getRules()->getMaxRangeEvent())
-			{ // Projectile -=maxRange event=- property: when restricted distance is crossed or last guided waypoint is arrived to final destination, let handle it
-				if ( _ammo->getRules()->isOutOfRange(_action.actor->distance3dToPositionSq(_parent->getMap()->getProjectile()->getPosition().toTile())) ||
-				    (_action.type == BA_LAUNCH && _action.waypoints.size() == 1  &&
-				     _action.actor->distance3dToPositionSq(_parent->getMap()->getProjectile()->getPosition().toTile()) > _action.actor->distance3dToPositionSq(_action.target)) )
-				{ 
-					switch (_ammo->getRules()->getMaxRangeEvent())
-					{
-						case 1: _projectileImpact = V_EMPTY; break; // generate hit/explosion
-						case 2:	_projectileImpact = V_OUTOFBOUNDS;  // vanish
-					}
-				}
-			}
-			// impact !
-			if (_action.type == BA_THROW)
-			{
-				_parent->getMap()->resetCameraSmoothing();
-				Position pos = _parent->getMap()->getProjectile()->getPosition(Projectile::ItemDropVoxelOffset).toTile();
-				if (pos.y > _parent->getSave()->getMapSizeY())
-				{
-					pos.y--;
-				}
-				if (pos.x > _parent->getSave()->getMapSizeX())
-				{
-					pos.x--;
-				}
-
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), Mod::ITEM_DROP)->play(-1, _parent->getMap()->getSoundAngle(pos));
-				const RuleItem *ruleItem = _action.weapon->getRules();
-				if (_action.weapon->fuseThrowEvent())
-				{
-					if (ruleItem->getBattleType() == BT_GRENADE || ruleItem->getBattleType() == BT_PROXIMITYGRENADE)
-					{
-						// it's a hot grenade to explode immediately
-						_parent->statePushFront(new ExplosionBState(_parent, _parent->getMap()->getProjectile()->getLastPositions(Projectile::ItemDropVoxelOffset), attack));
-					}
-					else
-					{
-						_parent->getSave()->removeItem(_action.weapon);
-					}
-				}
-				else
-				{
-					_parent->dropItem(pos, _action.weapon);
-					if (_unit->isAIControlled() && ruleItem->isGrenadeOrProxy())
-					{
-						_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
-					}
-				}
-			}
-			else if (_action.type == BA_LAUNCH && _action.waypoints.size() > 1 && _projectileImpact == V_EMPTY)
-			{
-				_origin = _action.waypoints.front();
-				_action.waypoints.pop_front();
-				_action.target = _action.waypoints.front();
-				// launch the next projectile in the waypoint cascade
-				ProjectileFlyBState *nextWaypoint = new ProjectileFlyBState(_parent, _action, _origin, _range + _parent->getMap()->getProjectile()->getDistance());
-				nextWaypoint->setOriginVoxel(_parent->getMap()->getProjectile()->getPosition(-1));
-				if (_origin == _action.target)
-				{
-					nextWaypoint->targetFloor();
-				}
-				_parent->statePushNext(nextWaypoint);
-			}
-			else
-			{
-				auto tmpUnit = _parent->getSave()->getTile(_action.target)->getUnit();
-				if (tmpUnit && tmpUnit != _unit)
-				{
-					tmpUnit->getStatistics()->shotAtCounter++; // Only counts for guns, not throws or launches
-				}
-
-				_parent->getMap()->resetCameraSmoothing();
-				if (_action.type == BA_LAUNCH)
-				{
-					_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
-				}
-
-				if (_projectileImpact != V_OUTOFBOUNDS || (_ammo && _ammo->getRules()->getShotgunPellets()))
-				{
-					bool shotgun = _ammo && _ammo->getRules()->getShotgunPellets() != 0; // _ammo->getRules()->getDamageType()->isDirect();
-					int offset = 0;
-					// explosions impact not inside the voxel but two steps back (projectiles generally move 2 voxels at a time)
-					if (_ammo && _ammo->getRules()->getExplosionRadius(attack) != 0 && _projectileImpact < V_UNIT)
-					{
-						offset = -2;
-					}
-
-					_parent->statePushFront(new ExplosionBState(
-						_parent, _parent->getMap()->getProjectile()->getLastPositions(offset),
-						attack, 0,
-						noMoreShotsToShoot(),
-						shotgun ? 0 : _range + _parent->getMap()->getProjectile()->getDistance()
-					));
-
-					if (_projectileImpact == V_UNIT)
-					{
-						projectileHitUnit(_parent->getMap()->getProjectile()->getPosition(offset));
-					}
-
-					// remember unit's original XP values, used for nerfing below
-					_unit->rememberXP();
-
-					// special shotgun behaviour: trace extra projectile paths, and add bullet hits at their termination points.
-					if (shotgun)
-					{
-						int behaviorType = _ammo->getRules()->getShotgunBehaviorType();
-						int spread = _ammo->getRules()->getShotgunSpread();
-						int choke = _action.weapon->getRules()->getShotgunChoke();
-						Position firstPelletImpact = _parent->getMap()->getProjectile()->getPosition(-2);
-						Position originalTarget = _targetVoxel;
-						_parent->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED / 2); // pWWWa: restore animation speed due possible ExplosionBS init phase passing
-						
-						for (int i = 1; i < _ammo->getRules()->getShotgunPellets(); ++i)
-						{
-							if (behaviorType == 1)
-							{
-								// use impact location to determine spread (instead of originally targeted voxel), as long as it's not the same as the origin
-								if (firstPelletImpact != _parent->getSave()->getTileEngine()->getOriginVoxel(_action, _parent->getSave()->getTile(_origin)))
-								{
-									_targetVoxel = firstPelletImpact;
-								}
-								else
-								{
-									_targetVoxel = originalTarget;
-								}
-							}
-
-							Projectile *proj = new Projectile(_parent->getMod(), _parent->getSave(), _action, _origin, _targetVoxel, _ammo);
-
-							// let it trace to the point where it hits
-							int secondaryImpact = V_EMPTY;
-							if (behaviorType == 1)
-							{
-								// pellet spread based on spread and choke values
-								secondaryImpact = proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0));
-
-							}
-							else
-							{
-								// pellet spread based on spread and firing accuracy with diminishing formula
-								// identical with vanilla formula when spread = 100 (default)
-								secondaryImpact = proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / 100.0) - i * 5.0 * spread / 100.0));
-							}
-
-							if (secondaryImpact != V_EMPTY)
-							{
-								// as above: skip the shot to the end of it's path
-								proj->skipTrajectory();
-								// insert an explosion and hit
-								if (secondaryImpact != V_OUTOFBOUNDS)
-								{
-									if (secondaryImpact == V_UNIT)
-									{
-										projectileHitUnit(proj->getPosition(offset));
-									}
-									int power = 0;
-									if (_action.weapon->getRules()->getIgnoreAmmoPower())
-									{
-										power = _action.weapon->getRules()->getPowerBonus(attack) - _action.weapon->getRules()->getPowerRangeReduction(proj->getDistance());
-									}
-									else
-									{
-										power = _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(proj->getDistance());
-									}
-									_parent->getMap()->getExplosions()->push_back(new Explosion(proj->getPosition(offset), _ammo->getRules()->getDamageType()->isDirect() ? _ammo->getRules()->getHitAnimation() : 0, 0, _ammo->getRules()->getExplosionRadius(attack), false, _ammo->getRules()->getHitAnimationFrames()));
-								
-									if (_ammo->getRules()->getExplosionRadius(attack))
-									{	// handle explosion routine
-										_parent->getTileEngine()->explode(attack, proj->getPosition(offset), power, _ammo->getRules()->getDamageType(), _ammo->getRules()->getExplosionRadius(attack));
-									}
-									else
-									{	// handle direct hit
-										_parent->getSave()->getTileEngine()->hit(attack, proj->getPosition(offset), power, _ammo->getRules()->getDamageType());
-										_parent->playSound(_ammo->getRules()->getHitSound(), proj->getPosition(offset));
-									}
-								}
-							}
-							delete proj;
-						}
-
-						// reset back for the next shot in the (potential) autoshot sequence
-						_targetVoxel = originalTarget;
-					}
-
-					// nerf unit's XP values (gained via extra shotgun bullets)
-					_unit->nerfXP();
-				}
-				else if (noMoreShotsToShoot())
-				{
-					_unit->aim(false);
-				}
-			}
-
-			delete _parent->getMap()->getProjectile();
-			_parent->getMap()->setProjectile(0);
-		}
+		flyGroup();
 	}
 }
 
@@ -1049,12 +704,21 @@ void ProjectileFlyBState::think()
  */
 void ProjectileFlyBState::cancel()
 {
-	if (_parent->getMap()->getProjectile())
+	if (!_group.empty())
 	{
-		_parent->getMap()->getProjectile()->skipTrajectory();
-		Position p = _parent->getMap()->getProjectile()->getPosition().toTile();
-		if (!_parent->getMap()->getCamera()->isOnScreen(p, false, 0, false))
-			_parent->getMap()->getCamera()->centerOnPosition(p);
+		Position lastPos(-1, -1, -1);
+		for (GroupRound& round : _group)
+		{
+			if (!round.landed && round.projectile)
+			{
+				round.projectile->skipTrajectory();
+				lastPos = round.projectile->getPosition().toTile();
+			}
+		}
+		if (lastPos.x != -1 && !_parent->getMap()->getCamera()->isOnScreen(lastPos, false, 0, false))
+		{
+			_parent->getMap()->getCamera()->centerOnPosition(lastPos);
+		}
 	}
 	if (_parent->areAllEnemiesNeutralized())
 	{
@@ -1062,10 +726,6 @@ void ProjectileFlyBState::cancel()
 		_action.autoShotCounter = 1000;
 		_action.actWeaponCounter = 1000;
 		_action.opWeaponCounter = 1000;
-
-		// Rationale: if there are any fatally wounded soldiers
-		// the game still allows the player to resume playing the current turn (and heal them)
-		// but we don't want to resume auto-shooting (it just looks silly)
 	}
 }
 
@@ -1161,27 +821,28 @@ void ProjectileFlyBState::targetFloor()
 	_targetFloor = true;
 }
 
-void ProjectileFlyBState::projectileHitUnit(Position pos)
+void ProjectileFlyBState::projectileHitUnit(BattlescapeGame *parent, const BattleAction &action, BattleItem *ammo, Position pos)
 {
-	BattleUnit *victim = _parent->getSave()->getTile(pos.toTile())->getOverlappingUnit(_parent->getSave());
-	BattleUnit *targetVictim = _parent->getSave()->getTile(_action.target)->getUnit(); // Who we were aiming at (not necessarily who we hit)
+	BattleUnit* unit = action.actor;
+	BattleUnit* victim = parent->getSave()->getTile(pos.toTile())->getOverlappingUnit(parent->getSave());
+	BattleUnit* targetVictim = parent->getSave()->getTile(action.target)->getUnit(); // Who we were aiming at (not necessarily who we hit)
 	if (victim && !victim->isOut())
 	{
 		victim->getStatistics()->hitCounter++;
-		if (_unit->getOriginalFaction() == FACTION_PLAYER && victim->getOriginalFaction() == FACTION_PLAYER)
+		if (unit->getOriginalFaction() == FACTION_PLAYER && victim->getOriginalFaction() == FACTION_PLAYER)
 		{
 			victim->getStatistics()->shotByFriendlyCounter++;
-			_unit->getStatistics()->shotFriendlyCounter++;
+			unit->getStatistics()->shotFriendlyCounter++;
 		}
 		if (victim == targetVictim) // Hit our target
 		{
-			int distanceSq = _action.actor->distance3dToUnitSq(victim);
+			int distanceSq = action.actor->distance3dToUnitSq(victim);
 			int distance = (int)std::ceil(sqrt(float(distanceSq)));
-			int accuracy = BattleUnit::getFiringAccuracy(BattleActionAttack::GetAferShoot(_action, _ammo), _parent->getMod());
+			int accuracy = BattleUnit::getFiringAccuracy(BattleActionAttack::GetAferShoot(action, ammo), parent->getMod());
 
 			{
 				int upperLimit, lowerLimit;
-				int dropoff = _action.weapon->getRules()->calculateLimits(upperLimit, lowerLimit, _parent->getSave()->getDepth(), _action.type);
+				int dropoff = action.weapon->getRules()->calculateLimits(upperLimit, lowerLimit, parent->getSave()->getDepth(), action.type);
 
 				if (distance > upperLimit)
 				{
@@ -1197,30 +858,442 @@ void ProjectileFlyBState::projectileHitUnit(Position pos)
 				}
 			}
 
-			_unit->getStatistics()->shotsLandedCounter++;
+			unit->getStatistics()->shotsLandedCounter++;
 			if (distance > 30)
 			{
-				_unit->getStatistics()->longDistanceHitCounter++;
+				unit->getStatistics()->longDistanceHitCounter++;
 			}
 			if (accuracy < distance)
 			{
-				_unit->getStatistics()->lowAccuracyHitCounter++;
+				unit->getStatistics()->lowAccuracyHitCounter++;
 			}
 		}
-		int turnBefore = victim->getTurnsSinceSeen(_unit->getFaction());
-		victim->updateEnemyKnowledge(_parent->getSave()->getTileIndex(victim->getPosition()), true);
-		if (turnBefore != victim->getTurnsSinceSeen(_unit->getFaction()))
+		int turnBefore = victim->getTurnsSinceSeen(unit->getFaction());
+		victim->updateEnemyKnowledge(parent->getSave()->getTileIndex(victim->getPosition()), true);
+		if (turnBefore != victim->getTurnsSinceSeen(unit->getFaction()))
 		{
-			for (BattleUnit* unit : *(_parent->getSave()->getUnits()))
+			for (BattleUnit* bu : *(parent->getSave()->getUnits()))
 			{
-				if (unit->isOut())
+				if (bu->isOut())
 					continue;
-				if (!unit->getAIModule() || !unit->isBrutal())
+				if (!bu->getAIModule() || !bu->isBrutal())
 					continue;
-				unit->checkForReactivation(_parent->getSave());
+				bu->checkForReactivation(parent->getSave());
 			}
 		}
 	}
+}
+
+/**
+ * Create projectile routine
+ * @param gunAction current Battle Action.
+ * @param gunAmmo ammo from current weapon.
+ * @param aimVoxel ref to aiming position.
+ * @param accuracyDivider accuracy divider (2x if unit is panicked).
+ * @param useCustomOrigin shoud origin could be modified (akimbo left-right hand shift).
+ * @param out projectile struct.
+ * @return true if projectile is spawned
+ */
+bool ProjectileFlyBState::spawnGunShot(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, double accuracyDivider, bool useCustomOrigin, std::vector<GroupRound> &out)
+{
+	if (useCustomOrigin)
+	{
+		gunAction.relativeOrigin = (gunAction.weapon == _unit->getLeftHandWeapon()) ? BattleActionOrigin::LEFT : BattleActionOrigin::RIGHT;
+	}
+	Projectile* proj = new Projectile(_parent->getMod(), _parent->getSave(), gunAction, _origin, aimVoxel, gunAmmo);
+	auto attack = BattleActionAttack::GetAferShoot(gunAction, gunAmmo);
+
+	int impact = V_EMPTY;
+	if (gunAction.weapon->getArcingShot(gunAction.type))
+	{
+		impact = proj->calculateThrow(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
+	}
+	else if (_originVoxel != TileEngine::invalid)
+	{
+		impact = proj->calculateTrajectory(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider, _originVoxel, false);
+	}
+	else
+	{
+		impact = proj->calculateTrajectory(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / accuracyDivider);
+	}
+
+
+	if (aimVoxel == TileEngine::invalid.toVoxel() || (impact == V_EMPTY && gunAction.type != BA_LAUNCH) || (gunAction.weapon->getArcingShot(gunAction.type) && impact == V_OUTOFBOUNDS))
+	{
+		delete proj;
+		return false;
+	}
+
+	if (gunAmmo && gunAmmo->getRules()->getFireSound() != Mod::NO_SOUND)
+	{
+		_parent->getMod()->getSoundByDepth(_parent->getDepth(), gunAmmo->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(proj->getOrigin()));
+	}
+	else if (gunAction.weapon->getRules()->getFireSound() != Mod::NO_SOUND)
+	{
+		_parent->getMod()->getSoundByDepth(_parent->getDepth(), gunAction.weapon->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(proj->getOrigin()));
+	}
+
+	if (gunAction.type != BA_LAUNCH)
+	{
+		gunAction.weapon->spendAmmoForAction(gunAction.type, _parent->getSave());
+		_unit->getStatistics()->shotsFiredCounter++;
+	}
+	if (_action.actor)
+	{
+		_parent->getSave()->appendToHitLog(HITLOG_NEW_SHOT, _action.actor->getFaction());
+	}
+
+	out.push_back(GroupRound{proj, impact, gunAction, gunAmmo, false});
+	if (gunAmmo && gunAmmo->getRules()->getShotgunPellets() != 0)
+	{
+		traceGunPellets(gunAction, gunAmmo, aimVoxel, out);
+	}
+	return true;
+}
+
+/**
+ * Shotgun pellets creating routine
+ * @param gunAction current Battle Action.
+ * @param gunAmmo ammo from current weapon.
+ * @param aimVoxel ref to aiming position.
+ * @param out projectile struct.
+ */
+void ProjectileFlyBState::traceGunPellets(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, std::vector<GroupRound> &out)
+{
+	if (!gunAmmo)
+		return;
+	const int pellets = gunAmmo->getRules()->getShotgunPellets();
+	if (pellets <= 1)
+		return;
+
+	auto attack = BattleActionAttack::GetAferShoot(gunAction, gunAmmo);
+	const int behaviorType = gunAmmo->getRules()->getShotgunBehaviorType();
+	const int spread = gunAmmo->getRules()->getShotgunSpread();
+	const int choke = gunAction.weapon->getRules()->getShotgunChoke();
+
+	Position target = aimVoxel;
+	if (behaviorType == 1 && !out.empty())
+	{
+		const Position leadImpact = out.back().projectile->getPosition(-2);
+		if (leadImpact != _parent->getSave()->getTileEngine()->getOriginVoxel(gunAction, _parent->getSave()->getTile(_origin)))
+		{
+			target = leadImpact;
+		}
+	}
+
+	for (int i = 1; i < pellets; ++i)
+	{
+		Projectile* proj = new Projectile(_parent->getMod(), _parent->getSave(), gunAction, _origin, target, gunAmmo);
+		int impact = V_EMPTY;
+		if (behaviorType == 1)
+		{
+			impact = proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0));
+		}
+		else
+		{
+			impact = proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / 100.0) - i * 5.0 * spread / 100.0));
+		}
+		if (impact == V_EMPTY)
+		{
+			delete proj;
+			continue;
+		}
+		out.push_back(GroupRound{proj, impact, gunAction, gunAmmo, false});
+	}
+}
+// 
+void ProjectileFlyBState::syncMapProjectiles()
+{
+	std::vector<Projectile*> flying;
+	flying.reserve(_group.size());
+	for (const GroupRound& round : _group)
+	{
+		if (!round.landed && round.projectile)
+		{
+			flying.push_back(round.projectile);
+		}
+	}
+	_parent->getMap()->setProjectiles(std::move(flying));
+}
+/**
+ * Projectile landing(finishing fly) routine
+ * @param round Projectile structure
+*/
+void ProjectileFlyBState::landGroupRound(GroupRound &round)
+{
+	round.landed = true;
+	if (round.impact == V_OUTOFBOUNDS || !round.projectile)
+		return;
+
+	auto attack = BattleActionAttack::GetAferShoot(round.action, round.ammo);
+	const int offset = (round.ammo->getRules()->getExplosionRadius(attack) != 0 && round.impact != V_UNIT) ? -2 : 0;
+	const Position at = round.projectile->getPosition(offset);
+
+	if (round.impact == V_UNIT)
+	{
+		projectileHitUnit(_parent, round.action, round.ammo, at);
+	}
+
+	const int power = round.action.weapon->getRules()->getIgnoreAmmoPower()
+					? round.action.weapon->getRules()->getPowerBonus(attack) - round.action.weapon->getRules()->getPowerRangeReduction(round.projectile->getDistance())
+					: round.ammo->getRules()->getPowerBonus(attack) - round.ammo->getRules()->getPowerRangeReduction(round.projectile->getDistance());
+
+	_parent->getMap()->getExplosions()->push_back(new Explosion( at,
+																 round.ammo->getRules()->getDamageType()->isDirect() ? round.ammo->getRules()->getHitAnimation() : 0,
+																 0,
+																 round.ammo->getRules()->getExplosionRadius(attack),
+																 false,
+																 round.ammo->getRules()->getHitAnimationFrames()));
+
+	if (round.ammo->getRules()->getExplosionRadius(attack))
+	{
+		_parent->getTileEngine()->explode(attack, at, power, round.ammo->getRules()->getDamageType(), round.ammo->getRules()->getExplosionRadius(attack));
+	}
+	else
+	{
+		_parent->getSave()->getTileEngine()->hit(attack, at, power, round.ammo->getRules()->getDamageType());
+		_parent->playSound(round.ammo->getRules()->getHitSound(), at);
+	}
+	_groupHits = true;
+}
+
+/**
+ * Projectile group finalizing 'n' handling
+ * @param carrier Main projectile
+*/ 
+void ProjectileFlyBState::endGroup(GroupRound *carrier)
+{
+	auto noMoreShotsToShoot = [this]()
+	{
+		return _action.type != BA_AKIMBOSHOT
+				   ? (!_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) || !_action.weapon->getAmmoForAction(_action.type))
+				   : (_action.actWeaponCounter >= _action.actWeaponShotQnty && _action.opWeaponCounter >= _action.opWeaponShotQnty);
+	};
+
+	if (_action.type == BA_THROW && carrier && carrier->projectile)
+	{
+		_parent->getMap()->resetCameraSmoothing();
+		Position pos = carrier->projectile->getPosition(Projectile::ItemDropVoxelOffset).toTile();
+		if (pos.y > _parent->getSave()->getMapSizeY())
+			pos.y--;
+		if (pos.x > _parent->getSave()->getMapSizeX())
+			pos.x--;
+
+		_parent->getMod()->getSoundByDepth(_parent->getDepth(), Mod::ITEM_DROP)->play(-1, _parent->getMap()->getSoundAngle(pos));
+		const RuleItem* ruleItem = _action.weapon->getRules();
+		if (_action.weapon->fuseThrowEvent())
+		{
+			if (ruleItem->getBattleType() == BT_GRENADE || ruleItem->getBattleType() == BT_PROXIMITYGRENADE)
+			{
+				auto attack = BattleActionAttack::GetAferShoot(_action, nullptr);
+				_parent->statePushFront(new ExplosionBState(_parent, carrier->projectile->getLastPositions(Projectile::ItemDropVoxelOffset), attack));
+			}
+			else
+			{
+				_parent->getSave()->removeItem(_action.weapon);
+			}
+		}
+		else
+		{
+			_parent->dropItem(pos, _action.weapon);
+			if (_unit->isAIControlled() && ruleItem->isGrenadeOrProxy())
+			{
+				auto attack = BattleActionAttack::GetAferShoot(_action, nullptr);
+				_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
+			}
+		}
+		cleanupGroup();
+		_parent->getMap()->clearProjectiles();
+		return;
+	}
+
+	if (_action.type == BA_LAUNCH && _action.waypoints.size() > 1 && carrier && carrier->projectile && carrier->impact == V_EMPTY)
+	{
+		_action.piercePower = carrier->projectile->getPiercePower();
+		_origin = _action.waypoints.front();
+		_action.waypoints.pop_front();
+		_action.target = _action.waypoints.front();
+		ProjectileFlyBState* nextWaypoint = new ProjectileFlyBState(_parent, _action, _origin, _range + carrier->projectile->getDistance());
+		nextWaypoint->setOriginVoxel(carrier->projectile->getPosition(-1));
+		if (_origin == _action.target)
+		{
+			nextWaypoint->targetFloor();
+		}
+		_parent->statePushNext(nextWaypoint);
+		cleanupGroup();
+		_parent->getMap()->clearProjectiles();
+		return;
+	}
+
+	auto tmpUnit = _parent->getSave()->getTile(_action.target)->getUnit();
+	if (tmpUnit && tmpUnit != _unit)
+	{
+		tmpUnit->getStatistics()->shotAtCounter++;
+	}
+	_parent->getMap()->resetCameraSmoothing();
+	if (_action.type == BA_LAUNCH)
+	{
+		_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
+	}
+
+	if (carrier && carrier->projectile)
+	{
+		auto attack = BattleActionAttack::GetAferShoot(carrier->action, carrier->ammo);
+		const int offset = (carrier->ammo->getRules()->getExplosionRadius(attack) != 0 && carrier->impact != V_UNIT) ? -2 : 0;
+		const Position at = carrier->projectile->getPosition(offset);
+
+		_parent->statePushFront(new ExplosionBState(_parent,
+													carrier->projectile->getLastPositions(offset),
+													attack,
+													0,
+													noMoreShotsToShoot(),
+													_range + carrier->projectile->getDistance()));
+
+		if (carrier->impact == V_UNIT)
+		{
+			projectileHitUnit(_parent, carrier->action, carrier->ammo, at);
+		}
+	}
+	else
+	{
+		if (_groupHits)
+		{
+			BattleAction hitAction = _action;
+			BattleItem* hitAmmo = _ammo;
+			if (!hitAmmo && _ammoOp)
+			{
+				hitAction.weapon = _weaponOp;
+				hitAmmo = _ammoOp;
+			}
+
+			auto attack = BattleActionAttack::GetAferShoot(hitAction, hitAmmo);
+			_parent->checkForCasualties(_ammo ? _ammo->getRules()->getDamageType() : nullptr, attack);
+			_parent->getSave()->reviveUnconsciousUnits(true);
+			_parent->convertInfected();
+
+			if (Tile* t = _parent->getSave()->getTileEngine()->checkForTerrainExplosions())
+			{
+				_parent->statePushBack(new ExplosionBState(_parent, t->getPosition().toVoxel() + Position(8, 8, 0), BattleActionAttack{BA_NONE, _unit}, t, false, 0, 0));
+			}
+		}
+		if (noMoreShotsToShoot())
+		{
+			_unit->aim(false);
+		}
+	}
+
+	_unit->nerfXP();
+
+	// Pass rest projectiles without hitting to Map for finishing at background
+	std::vector<Projectile*> strays;
+	for (GroupRound &round : _group)
+	{
+		if (!round.landed && round.projectile && round.impact == V_OUTOFBOUNDS)
+		{
+			strays.push_back(round.projectile);
+			round.projectile = nullptr;
+		}
+	}
+	if (!strays.empty())
+	{
+		_parent->getMap()->addStrays(strays);
+	}
+
+	cleanupGroup();
+	_parent->getMap()->clearProjectiles();
+}
+
+// Clear Projectile group
+void ProjectileFlyBState::cleanupGroup()
+{
+	if (_parent && _parent->getMap())
+	{
+		_parent->getMap()->clearProjectiles();
+	}
+	for (GroupRound &round : _group)
+	{
+		delete round.projectile;
+	}
+	_group.clear();
+	_groupHits = false;
+}
+
+// Projectile fly proccessing
+bool ProjectileFlyBState::flyGroup()
+{
+	std::vector<GroupRound*> landing {};
+	bool laterInMap = false;
+
+	for (GroupRound &round : _group)
+	{
+		if (round.landed || !round.projectile)
+		{
+			continue;
+		}
+
+		const bool isPierce = round.ammo && round.ammo->getRules()->getPierceType();
+		if (!round.projectile->move())
+		{
+			if (isPierce)
+			{
+				round.impact = (_action.type == BA_LAUNCH && _action.waypoints.size() > 1)
+							 ? V_EMPTY
+							 : (round.projectile->getPiercePower() > 0)
+								   ? V_OUTOFBOUNDS
+								   : _parent->getTileEngine()->voxelCheck(round.projectile->getPosition(), _unit);
+			}
+			if (round.ammo && round.ammo->getRules()->getMaxRangeEvent())
+			{
+				if (round.ammo->getRules()->isOutOfRange(_action.actor->distance3dToPositionSq(round.projectile->getPosition().toTile())) ||
+					(_action.type == BA_LAUNCH && _action.waypoints.size() == 1 &&
+					 _action.actor->distance3dToPositionSq(round.projectile->getPosition().toTile()) > _action.actor->distance3dToPositionSq(_action.target)))
+				{
+					switch (round.ammo->getRules()->getMaxRangeEvent())
+					{
+						case 1:	round.impact = V_EMPTY;	break;
+						case 2:	round.impact = V_OUTOFBOUNDS;
+					}
+				}
+			}
+			landing.push_back(&round);
+		}
+		else if (round.impact != V_OUTOFBOUNDS || isPierce)
+		{
+			laterInMap = true;
+		}
+	}
+
+	if (landing.empty())
+		return false;
+
+	GroupRound* carrier = nullptr;
+	if (!laterInMap)
+	{
+		for (auto it = landing.rbegin(); it != landing.rend(); ++it)
+		{
+			if ((*it)->impact != V_OUTOFBOUNDS || _action.type == BA_THROW)
+			{
+				carrier = *it;
+				break;
+			}
+		}
+	}
+
+	for (GroupRound *round : landing)
+	{
+		if (round != carrier)
+			landGroupRound(*round);
+	}
+
+	if (!laterInMap)
+	{
+		endGroup(carrier);
+	}
+	else
+	{
+		syncMapProjectiles();
+	}
+	return true;
 }
 
 }

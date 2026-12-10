@@ -189,7 +189,7 @@ bool BattleActionCost::spendTU(std::string *message)
  */
 BattlescapeGame::BattlescapeGame(SavedBattleGame *save, BattlescapeState *parentState) : _save(save), _parentState(parentState), _nextUnitToSelect(NULL),
 	_playerPanicHandled(true), _AIActionCounter(0), _playedAggroSound(false),
-	_endTurnRequested(false), _endConfirmationHandled(false), _allEnemiesNeutralized(false), _piercePower(0)
+	_endTurnRequested(false), _endConfirmationHandled(false), _allEnemiesNeutralized(false)
 {
 	if (_save->isPreview())
 	{
@@ -2282,11 +2282,6 @@ void BattlescapeGame::turnUnit(BattleUnit* unit, int dir)
 	_currentAction.target = unit->getPosition() + dirVec;
 	statePushBack(new UnitTurnBState(this, _currentAction));
 }
-
-// Get current piercing power of projectile
-int BattlescapeGame::getPiercePower() const { return _piercePower; };
-// Set current piercing power of projectile
-void BattlescapeGame::setPiercePower(int power) { _piercePower = power > 0 ? power : 0; };
 
 /**
  * Requests the end of the turn (waits for explosions etc to really end the turn).

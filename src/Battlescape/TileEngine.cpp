@@ -4916,7 +4916,6 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 {
 	const bool excludeAllUnits = _save->isBeforeGame() ? true : false; // don't start unit spotting before pre-game inventory stuff (large units on the craftInventory tile will cause a crash if they're "spotted")
 	const int rand = RNG::generate(0, 1) ? -1 : 1;					   // trajectory position shifter for avoiding of passing thru 2 walls corner 
-
 	calculateLineHelper(origin,target,
 		[&](Position point)
 		{
@@ -4924,7 +4923,6 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 			{				
 				trajectory->push_back(point + Position(rand, -rand, 0));
 			}
-
 			if (voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut) == V_OUTOFBOUNDS)
 			{
 				if (trajectory)
@@ -4947,7 +4945,7 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 			}
 			return false;
 		});
-	return V_OBJECT; // pWWWa: test variant for better "accuracy deviation" result
+	return V_OBJECT;
 }
 
 /**

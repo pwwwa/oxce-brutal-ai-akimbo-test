@@ -33,6 +33,8 @@
 #include "Particle.h"
 #include "Pathfinding.h"
 #include "TileEngine.h"
+#include "ExplosionBState.h"
+#include "ProjectileFlyBState.h"
 
 namespace OpenXcom
 {
@@ -323,6 +325,7 @@ Projectile::Projectile(Mod* mod, SavedBattleGame* save, BattleAction action, Pos
 {
 	// this is the number of pixels the sprite will move between frames
 	_speed = Options::battleFireSpeed;
+	_piercedUnits.reserve(8);
 	if (_action.weapon)
 	{
 		if (_action.type != BA_THROW)
@@ -356,6 +359,21 @@ Projectile::Projectile(Mod* mod, SavedBattleGame* save, BattleAction action, Pos
 			if (!ammo || (ammo != _action.weapon || ammo->getRules()->getBulletSpeed() == 0))
 			{
 				_speed = std::max(1, _speed + _action.weapon->getRules()->getBulletSpeed());
+			}
+
+			// pWWWa: pierceType power (capacity) redefining;
+			if (_ammo->getRules()->getPierceType() && !(_action.type == BA_LAUNCH && _action.actor->getPosition() != _origin))
+			{
+				if (!_ammo->getRules()->getPiercePowerCap())
+				{
+					_action.piercePower = _action.weapon->getRules()->getIgnoreAmmoPower()
+										? _action.weapon->getRules()->getPowerBonus(BattleActionAttack{})
+										: _ammo->getRules()->getPowerBonus(BattleActionAttack{});
+				}
+				else
+				{
+					_action.piercePower = _ammo->getRules()->getPiercePowerCap();
+				}
 			}
 		}
 		else
@@ -487,7 +505,7 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 	}
 
 	// finally do a line calculation and store this trajectory.
-	if (_ammo && _ammo->getRules()->getPierceType() && !_ammo->getRules()->getShotgunPellets())
+	if (_ammo && _ammo->getRules()->getPierceType())
 	{	// Pierce bullet hack injection: let get rentgene trajectory from Origin to OutOfBounds 
 		return _save->getTileEngine()->calculatePierceLineVoxel(originVoxel, _targetVoxel, true, &_trajectory, bu);
 	}
@@ -520,8 +538,8 @@ int Projectile::calculateThrow(double accuracy)
 		BattleUnit* tu = targetTile->getOverlappingUnit(_save);
 		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER)
 		{
-			_ammo && _ammo->getRules()->getPierceType() ? targets.push_back(_action.target.toVoxel() + Position(8, 8, 4))
-			: targets.push_back(_action.target.toVoxel() + Position(0, 0, 12));
+			_ammo && _ammo->getRules()->getPierceType()	? targets.push_back(_action.target.toVoxel() + Position(8, 8, 4)) : targets.push_back(_action.target.toVoxel() + Position(0, 0, 12));
+			targets.push_back(_action.target.toVoxel() + ( (_ammo && _ammo->getRules()->getPierceType()) ? Position(8, 8, 4) : Position(0, 0, 12) ));
 			forced = true;
 		}
 		else if (tu && ((_action.actor->getFaction() != FACTION_PLAYER) ||
@@ -595,7 +613,7 @@ int Projectile::calculateThrow(double accuracy)
 			deltas = Position(0, 0, 0);
 		}
 		
-		if (_ammo && _ammo->getRules()->getPierceType() && !_ammo->getRules()->getShotgunPellets())
+		if (_ammo && _ammo->getRules()->getPierceType())
 		{
 			test = _save->getTileEngine()->calculatePierceParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas);
 		}
@@ -1075,24 +1093,20 @@ bool Projectile::move()
 	const bool isLastWaypoint = (_action.type == BA_LAUNCH && _action.waypoints.size() == 1);
 	const int targetRange = isLastWaypoint ? _action.actor->distance3dToPositionSq(_action.target) : 0;
 
-	const bool isPierce = _ammo && _ammo->getRules()->getPierceType() && !_ammo->getRules()->getShotgunPellets();
-	auto canFly = [&]()
-	{
-		if (!isPierce) return true;
+	const bool isPierce = _ammo && _ammo->getRules()->getPierceType();
 
-		const VoxelType voxel = _save->getTileEngine()->voxelCheck(getPosition(), _action.actor);
-		return !_save->getBattleGame()->getPiercePower() ||
-				voxel == V_OUTOFBOUNDS					 ||
-				voxel == V_EMPTY						 ||
-			   (voxel == V_UNIT && _save->getTile(getPosition().toTile())->getOverlappingUnit(_save)->isPierced());
-	};
-
-	for (int i = 0; i < _speed && canFly(); ++i)
+	for (int i = 0; i < _speed && canPierceFly(); ++i)
 	{
 		_position++;
-		if ( _position == _trajectory.size() || isPierce && (!_save->getBattleGame()->getPiercePower() || _save->getTile(getPosition().toTile()) == 0) )
-		{	// pWWWa: stop pierceType projectile, if it drained their pierce power or crossed map edge, need position step back too for stuck avoiding in some cases
+
+		if (_position == _trajectory.size() || _save->getTile(getPosition().toTile()) == 0)
+		{
 			_position--;
+			return false;
+		}
+
+		if (isPierce && _action.piercePower <= 0)
+		{ // pWWWa: stop pierceType projectile, if it drained their pierce power or crossed map edge, need position step back too for stuck avoiding in some cases
 			return false;
 		}
 
@@ -1367,6 +1381,102 @@ int Projectile::getHitChance(int distance, int accuracy, const std::vector<int> 
 	result = Round( ((double)lookupTable->at(index) + (double)lookupTable->at(index+1)) / 2 );
 
 	return result;
+}
+// Can Pierce Type projectile fly
+bool Projectile::canPierceFly()
+{
+	if (!_ammo || !_ammo->getRules()->getPierceType())
+	{
+		return true;
+	}
+
+	VoxelType voxel = _save->getTileEngine()->voxelCheck(getPosition(), _action.actor);
+
+	if (voxel == V_EMPTY || voxel == V_OUTOFBOUNDS || _action.piercePower <= 0)
+	{
+		return true;
+	}
+
+	Tile* tile = _save->getTile(getPosition().toTile());
+	const BattleUnit* victim = tile->getOverlappingUnit(_save);
+	bool needHit = victim ? !victim->isOutThresholdExceed() && std::find(_piercedUnits.begin(), _piercedUnits.end(), victim) == _piercedUnits.end() : false;
+
+	if (voxel == V_UNIT && !needHit)
+	{
+		return true;
+	}
+
+	int victimHP = 0;
+	auto dmgType = _ammo->getRules()->getDamageType()->isDirect()
+			     ? _ammo->getRules()->getDamageType()
+			     : _save->getMod()->getDamageType(_ammo->getRules()->getPierceAOEDamageType());
+
+	auto attack = BattleActionAttack::GetAferShoot(_action, const_cast<BattleItem*>(_ammo));
+
+	const int power = _action.weapon->getRules()->getIgnoreAmmoPower()
+				    ? _action.weapon->getRules()->getPowerBonus(attack) - _action.weapon->getRules()->getPowerRangeReduction(getDistance())
+				    : _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(getDistance());
+
+	int piercePowerDercement = 0;
+
+	if (voxel == V_UNIT)
+	{	// ternary used for avoiding possible zero devision (etc. damage modifier == 0)
+		victimHP = victim->getHealth();
+		const int maxArmor = std::max({victim->getArmor(SIDE_FRONT), victim->getArmor(SIDE_REAR), victim->getArmor(SIDE_LEFT), victim->getArmor(SIDE_RIGHT)});
+		piercePowerDercement = (maxArmor * _ammo->getRules()->getDamageType()->ArmorEffectiveness + victim->getHealth()) /
+							   (victim->getArmor()->getDamageModifier(dmgType->ResistType) ? victim->getArmor()->getDamageModifier(dmgType->ResistType) : 1);
+	}
+	else
+	{	// same zero divide avoidance method
+		piercePowerDercement = tile->getMapData((TilePart)voxel)->getArmor() / (dmgType->ToTile ? dmgType->ToTile : 1);
+	}
+	// hit processing
+	const int finalPower = (_ammo->getRules()->getPierceType() == 2) ? power : std::min(_action.piercePower, power);
+	_save->getTileEngine()->hit(attack, getPosition(), finalPower, dmgType);
+	_action.piercePower -= piercePowerDercement;
+
+	/** /
+	// Визуальная анимация и звук пробития на каждом поражённом вокселе
+	int hitAnim = dmgType->isDirect() ? _ammo->getRules()->getHitAnimation() : 0;
+	if (hitAnim != -1)
+	{
+		_save->getBattleGame()->getMap()->getExplosions()->push_back(new Explosion(
+			getPosition(),
+			hitAnim,
+			0,
+			_ammo->getRules()->getExplosionRadius(attack),
+			false,
+			_ammo->getRules()->getHitAnimationFrames()));
+	}
+	_save->getBattleGame()->playSound(_ammo->getRules()->getHitSound(), getPosition().toTile());
+	/**/
+
+	if (voxel == V_UNIT)
+	{	// let arrange further handling of impacted units
+		if (victim->getHealth() < victimHP)
+		{
+			_piercedUnits.push_back(victim);
+			needHit = false;
+		}
+
+		if (!_save->getBattleGame()->areAllEnemiesNeutralized())
+		{
+			ProjectileFlyBState::projectileHitUnit(_save->getBattleGame(), _action, const_cast<BattleItem*>(_ammo), getPosition());
+		}
+
+		_save->getBattleGame()->checkForCasualties(dmgType, attack);
+		_save->reviveUnconsciousUnits(true);
+		_save->getBattleGame()->convertInfected();
+		_save->getBattleGame()->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED / 5); // Alt solution: _parent->setStateInterval(50/3)
+	}
+	else
+	{ // let arrange further handling of impacted HE terrain objects with queued dummy EBS
+		if (_save->getTileEngine()->checkForTerrainExplosions())
+		{
+			_save->getBattleGame()->statePushNext(new ExplosionBState(_save->getBattleGame(), getLastPositions(), BattleActionAttack{BA_NONE, attack.attacker}, tile, false, 0, 0));
+		}
+	}
+	return voxel == V_EMPTY || voxel == V_UNIT && !needHit;
 }
 
 }
