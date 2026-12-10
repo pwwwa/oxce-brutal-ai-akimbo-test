@@ -59,9 +59,9 @@ struct UnitWalkingOffset
  */
 class Map : public InteractiveSurface
 {
-private:
-	std::vector<Uint8> _shadeTileMap {}; 	// pWWWa: unit shadecasting tile map "array"
-	std::vector<Uint8> _flashTileMap {}; 	// pWWWa: explosion & projectile flash tilemap "array"
+  private:
+	std::vector<Uint8> _shadeTileMap {}; // pWWWa: unit shadecasting tile map "array"
+	std::vector<Uint8> _flashTileMap {}; // pWWWa: explosion & projectile flash tilemap "array"
 	bool _thisTileVisible;
 	static const int SCROLL_INTERVAL = 15;
 	static const int FADE_INTERVAL = 23;
@@ -97,6 +97,8 @@ private:
 	Projectile *_projectile;
 	bool _followProjectile;
 	bool _projectileInFOV;
+	Uint32 _explosionTick = 0;
+	void animateExplosions();
 	std::list<Explosion *> _explosions;
 	std::vector<std::vector<Particle>> _vaporParticlesInit;
 	std::vector<std::vector<Particle>> _vaporParticles;

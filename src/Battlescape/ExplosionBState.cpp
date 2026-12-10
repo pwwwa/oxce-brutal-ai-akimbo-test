@@ -263,14 +263,14 @@ void ExplosionBState::init()
 			{
 				explosionSpeed -= (10 * itemRule->getExplosionSpeed());
 			}
-			if (_explosionCounter > 6)
+			if (_explosionCounter > 16)
 			{
 				explosionSpeed = 1; // maximum animation speed for long chain terrain explosions
 			}
 			_parent->setStateInterval(std::max(1, explosionSpeed));
 			// explosion sound
 			_parent->playSound(sound);
-			if (_parent->getMap()->getFollowProjectile() || _explosionCounter > 0)
+			if ((_parent->getMap()->getFollowProjectile() && _explosionCounter == 0) ||	!_parent->getMap()->getCamera()->isOnScreen(_center.toTile(), false, 0, false))
 			{
 				_parent->getMap()->getCamera()->centerOnPosition(_center.toTile(), false);
 			}
@@ -391,31 +391,11 @@ void ExplosionBState::init()
  */
 void ExplosionBState::think()
  {
-	if (!_parent->getMap()->getBlastFlash())
-	{
-		if (_parent->getMap()->getExplosions()->empty())
-			explode();
-
-		for (auto iter = _parent->getMap()->getExplosions()->begin(); iter != _parent->getMap()->getExplosions()->end();)
-		{
-			Explosion* explosion = (*iter);
-			if (!explosion->animate())
-			{
-				delete explosion;
-				iter = _parent->getMap()->getExplosions()->erase(iter);
-					if (_parent->getMap()->getExplosions()->empty())
-					{
-						explode();
-						return;
-					}
-			}
-			else
-			{
-				++iter;
-			}
-		}
-	}
-}
+	 if (!_parent->getMap()->getBlastFlash())
+	 {
+		 explode();
+	 }
+ }
 
 /**
  * Explosions cannot be cancelled.
@@ -487,6 +467,7 @@ void ExplosionBState::explode()
 
 	if (Options::singleBoom)
 	{
+		bool needSound = t;
 		int boomSound = Mod::SMALL_EXPLOSION;
 		ItemDamageType dT = DT_NONE;
 
@@ -545,7 +526,7 @@ void ExplosionBState::explode()
 		{
 			_parent->popState();
 		}
-		else
+		else if (needSound)
 		{
 			_parent->playSound(boomSound);
 			_parent->setStateInterval(std::max(1, BattlescapeState::DEFAULT_ANIM_SPEED / 2));

@@ -327,6 +327,7 @@ void Map::think()
 	_scrollKeyTimer->think(0, this);
 	_fadeTimer->think(0, this);
 	_obstacleTimer->think(0, this);
+	animateExplosions();
 }
 
 /**
@@ -971,7 +972,8 @@ void Map::drawTerrain(Surface *surface)
 	};
 
 	// if we got bullet, get the highest x and y tiles to draw it on
-	if (_projectile && _explosions.empty())
+	// if we got bullet, follow the lead projectile with the camera
+	if (!_projectiles.empty())
 	{
 		int part = _projectile->getItem() ? 0 : BULLET_SPRITES-1;
 		for (int i = 0; i <= part; ++i)
@@ -2863,6 +2865,32 @@ void Map::setProjectile(Projectile *projectile)
 Projectile *Map::getProjectile() const
 {
 	return _projectile;
+void Map::animateExplosions()
+{
+	if (_explosions.empty())
+	{
+		_explosionTick = 0;
+		return;
+	const Uint32 now = SDL_GetTicks();
+	if (_explosionTick && now - _explosionTick < 50) // ( DEFAULT_ANIM_SPEED / 2)
+	{
+		return;
+	}
+	_explosionTick = now;
+
+	for (auto it = _explosions.begin(); it != _explosions.end();)
+	{
+		if (!(*it)->animate())
+		{
+			delete *it;
+			it = _explosions.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+	_redraw = true;
 }
 
 /**
