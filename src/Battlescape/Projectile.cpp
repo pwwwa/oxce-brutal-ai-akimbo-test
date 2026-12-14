@@ -538,7 +538,6 @@ int Projectile::calculateThrow(double accuracy)
 		BattleUnit* tu = targetTile->getOverlappingUnit(_save);
 		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER)
 		{
-			_ammo && _ammo->getRules()->getPierceType()	? targets.push_back(_action.target.toVoxel() + Position(8, 8, 4)) : targets.push_back(_action.target.toVoxel() + Position(0, 0, 12));
 			targets.push_back(_action.target.toVoxel() + ( (_ammo && _ammo->getRules()->getPierceType()) ? Position(8, 8, 4) : Position(0, 0, 12) ));
 			forced = true;
 		}
@@ -1106,7 +1105,7 @@ bool Projectile::move()
 		}
 
 		if (isPierce && _action.piercePower <= 0)
-		{ // pWWWa: stop pierceType projectile, if it drained their pierce power or crossed map edge, need position step back too for stuck avoiding in some cases
+		{	// pWWWa: stop pierceType projectile, if it drained their pierce power or crossed map edge, need position step back too for stuck avoiding in some cases
 			return false;
 		}
 
@@ -1436,7 +1435,7 @@ bool Projectile::canPierceFly()
 	_action.piercePower -= piercePowerDercement;
 
 	/** /
-	// Визуальная анимация и звук пробития на каждом поражённом вокселе
+	// Produce animation and sound per each hit event
 	int hitAnim = dmgType->isDirect() ? _ammo->getRules()->getHitAnimation() : 0;
 	if (hitAnim != -1)
 	{
@@ -1453,7 +1452,7 @@ bool Projectile::canPierceFly()
 
 	if (voxel == V_UNIT)
 	{	// let arrange further handling of impacted units
-		if (victim->getHealth() < victimHP)
+		if (victim && victim->getHealth() < victimHP)
 		{
 			_piercedUnits.push_back(victim);
 			needHit = false;

@@ -37,40 +37,48 @@ class Projectile;
  */
 class ProjectileFlyBState : public BattleState
 {
-private:
+  private:
 	BattleUnit *_unit;
 	BattleItem *_ammo, *_ammoOp, *_weaponAct, *_weaponOp;
-	Position _origin, _targetVoxel, _originVoxel, _baseTargetVoxel;
+	Position _origin, _targetVoxel, _originVoxel;
 	int _range;
-	/// Tries to create a projectile sprite.
-	bool createNewProjectile();
 	bool _initialized, _targetFloor;
+	bool _groupHits = false;
 	// Single projectile group
 	struct GroupRound
 	{
-		Projectile *projectile = nullptr;
+		Projectile* projectile = nullptr;
 		int impact = 0;
 		BattleAction action;
-		BattleItem *ammo = nullptr;
+		BattleItem* ammo = nullptr;
 		bool landed = false;
 	};
-	std::vector<GroupRound> _group {};
-	bool _groupHits = false;
-	// Create projectile routine
-	bool spawnGunShot(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, double accuracyDivider, bool useCustomOrigin, std::vector<GroupRound> &out);
-	// Shotgun pellets creatine routine
-	void traceGunPellets(BattleAction &gunAction, BattleItem *gunAmmo, const Position &aimVoxel, std::vector<GroupRound> &out);
-	// Projectile sync at map
+	std::vector<GroupRound> _group{};
+
+	/// Checks if any weapon in the current action still has shots and ammo left.
+	bool hasMoreShots() const;
+	/// Tries to create projectile(s) for the current shot.
+	bool createNewProjectile();
+	/// Pops the next waypoint for spray targeting and clamps it to weapon range.
+	Position prepareSprayTarget(BattleItem* gun);
+	/// Creates a projectile (and shotgun pellets, if any) for a single gun.
+	bool spawnGunShot(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel, double accuracyDivider, bool useCustomOrigin, std::vector<GroupRound>& out);
+	/// Creates additional shotgun pellets around the lead trajectory.
+	void traceGunPellets(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel, std::vector<GroupRound>& out);
+	/// Syncs active flying projectiles with the map.
 	void syncMapProjectiles();
-	// Projectile fly processing
+	/// Advances all active projectiles in the group by one tick.
 	bool flyGroup();
-	// Projectile landing (finishing fly) processing
-	void landGroupRound(GroupRound &round);
-	// Projectile group finalizing 'n' handling
-	void endGroup(GroupRound *carrier);
-	// Clear projectile group
+	/// Handles impact of an early projectile while others are still flying.
+	void landGroupRound(GroupRound& round);
+	/// Finalizes the volley once all projectiles have landed or left the map.
+	void endGroup(GroupRound* carrier);
+	/// Queues the next waypoint segment for guided missiles (BA_LAUNCH).
+	bool advanceMissileWaypoint(GroupRound* carrier);
+	/// Deletes remaining projectiles and clears the group.
 	void cleanupGroup();
-public:
+
+  public:
 	/// Creates a new ProjectileFly class
 	ProjectileFlyBState(BattlescapeGame *parent, BattleAction action);
 	ProjectileFlyBState(BattlescapeGame *parent, BattleAction action, Position origin, int range);

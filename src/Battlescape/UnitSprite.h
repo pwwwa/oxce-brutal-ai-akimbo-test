@@ -29,7 +29,6 @@ class BattleItem;
 class SavedBattleGame;
 class SurfaceSet;
 class Mod;
-class BattlescapeGame;
 
 /**
  * A class that renders a specific unit, given its render rules

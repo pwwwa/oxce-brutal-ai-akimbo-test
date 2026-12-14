@@ -2917,7 +2917,7 @@ void Map::setProjectiles(std::vector<Projectile*> projectiles)
 }
 
 /// Hands off-map pellets over to fly out on their own while the next turn or shot goes on.
-void Map::addStrays(std::vector<Projectile*>& strays)
+void Map::addStrays(std::vector<Projectile*> &strays)
 {
 	_strays.insert(_strays.end(), strays.begin(), strays.end());
 	strays.clear();
@@ -2962,8 +2962,9 @@ void Map::animateExplosions()
 		_explosionTick = 0;
 		return;
 	}
+
 	const Uint32 now = SDL_GetTicks();
-	if (_explosionTick && now - _explosionTick < 50) // ( DEFAULT_ANIM_SPEED / 2)
+	if (_explosionTick && now - _explosionTick < 50) // -> DEFAULT_ANIM_SPEED / 2
 	{
 		return;
 	}

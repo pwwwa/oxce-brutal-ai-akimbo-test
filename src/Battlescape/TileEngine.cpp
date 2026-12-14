@@ -4926,7 +4926,7 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 			if (voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut) == V_OUTOFBOUNDS)
 			{
 				if (trajectory)
-				{ // store the position of impact
+				{	// store the position of impact
 					trajectory->push_back(point + Position(rand, -rand, 0));
 				}
 				return true;
