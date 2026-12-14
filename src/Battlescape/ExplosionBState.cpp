@@ -226,7 +226,11 @@ void ExplosionBState::init()
 
 			if (itemRule)
 			{
-				frame = itemRule->getHitAnimation();
+				if (action != BA_SELF_DESTRUCT || itemRule->getHitAnimation() > 0)
+				{	// pWWWa: [TFTD] Biodrone self destruct wrong explosion animation fix
+					frame = itemRule->getHitAnimation();
+				}
+
 				frameCount = itemRule->getHitAnimationFrames();
 				optValue(sound, itemRule->getExplosionHitSound());
 			}
@@ -265,7 +269,7 @@ void ExplosionBState::init()
 			// explosion sound
 			_parent->playSound(sound);
 			if ((_parent->getMap()->getFollowProjectile() && _explosionCounter == 0) ||	!_parent->getMap()->getCamera()->isOnScreen(_center.toTile(), false, 0, false))
-			{
+			{	// pWWWa: prevent extra camera jumping during explosions cascade
 				_parent->getMap()->getCamera()->centerOnPosition(_center.toTile(), false);
 			}
 		}
@@ -387,7 +391,10 @@ void ExplosionBState::think()
  {
 	 if (!_parent->getMap()->getBlastFlash())
 	 {
-		 explode();
+		 if (_explosionCounter || _parent->getMap()->getExplosions()->empty())
+		 {	// pWWWa: prevent speed up for non-cascade explosions event (vanilla behaviour)
+			 explode();
+		 }
 	 }
  }
 
