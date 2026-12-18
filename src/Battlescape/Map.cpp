@@ -846,12 +846,18 @@ void Map::drawTerrain(Surface *surface)
 	\*************************************/
 	if (Options::floatUnitBobNShade > 1)
 	{
-		std::fill(_shadeTileMap.begin(), _shadeTileMap.end(), 0);
+		bool isRefreshed = false;
 
 		for (const BattleUnit* flyUnit : *_save->getUnits())
 		{
 			if (flyUnit && !flyUnit->isOut() && (flyUnit->getVisible() || _save->getDebugMode()) && flyUnit->isFloating())
 			{
+				if (!isRefreshed)
+				{
+					std::fill(_shadeTileMap.begin(), _shadeTileMap.end(), 0);
+					isRefreshed = true;
+				}
+
 				const int size = flyUnit->getArmor()->getSize();
 
 				for (int x = 0; x < size; ++x)
