@@ -201,13 +201,53 @@ void Screen::flip()
 		_pushPalette = false;
 	}
 
-	if (getWidth() != _baseWidth || getHeight() != _baseHeight || useOpenGL())
-	{
-		Zoom::flipWithZoom(_surface.get(), _screen, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, &glOutput);
+#ifndef __NO_OPENGL
+	if (useOpenGL())
+	{	// pWWWa: OpenGL separated surfaces for Map and UI 
+		if (_mapSurface && glOutput.buffer_surface && glMapOutput.buffer_surface)
+		{
+			if (_glMapWidth != _mapSurface->w || _glMapHeight != _mapSurface->h)
+			{
+				_glMapWidth = _mapSurface->w;
+				_glMapHeight = _mapSurface->h;
+				glMapOutput.resize(_glMapWidth, _glMapHeight);
+			}
+
+			// Lair 1: Map (own scale + OGL shader filter)
+			SDL_BlitSurface(_mapSurface, 0, glMapOutput.surface.get(), 0);
+			glMapOutput.refresh(glMapOutput.linear, glMapOutput.iwidth, glMapOutput.iheight, _screen->w, _screen->h, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, true);
+
+			// Lair 2: UI (base scale + OGL shader filter)
+			SDL_BlitSurface(_surface.get(), 0, glOutput.surface.get(), 0);
+			glOutput.refresh(glOutput.linear, glOutput.iwidth, glOutput.iheight, _screen->w, _screen->h, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, false);
+			SDL_GL_SwapBuffers();
+		}
+		else
+		{
+			Zoom::flipWithZoom(_surface.get(), _screen, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, &glOutput);
+		}
 	}
 	else
+#endif
 	{
-		SDL_BlitSurface(_surface.get(), 0, _screen, 0);
+		SDL_Surface* srcToFlip = _surface.get();
+		if (_mapSurface)
+		{ // create composed surface
+			composeMapAndUI();
+			if (_composedSurface)
+			{
+				srcToFlip = _composedSurface.get();
+			}
+		}
+
+		if (getWidth() != srcToFlip->w || getHeight() != srcToFlip->h)
+		{
+			Zoom::flipWithZoom(srcToFlip, _screen, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, &glOutput);
+		}
+		else
+		{
+			SDL_BlitSurface(srcToFlip, 0, _screen, 0);
+		}
 	}
 
 	// perform any requested palette update
@@ -221,12 +261,116 @@ void Screen::flip()
 		_pushPalette = false;
 	}
 
-
-
-	if (SDL_Flip(_screen) == -1)
+	if (!useOpenGL() && SDL_Flip(_screen) == -1)
 	{
 		throw Exception(SDL_GetError());
 	}
+}
+
+/**
+* Compose Map and UI images for Zoomed image
+*/
+void Screen::composeMapAndUI()
+{
+	if (!_mapSurface || !_surface)
+		return;
+
+	const int mapW = _mapSurface->w, mapH = _mapSurface->h;
+
+	const int compW = std::max(1, getWidth() - _leftBlackBand - _rightBlackBand);
+	const int compH = std::max(1, getHeight() - _topBlackBand - _bottomBlackBand);
+
+	if (!_composedSurface || _composedSurface->w != compW || _composedSurface->h != compH || _composedSurface->format->BitsPerPixel != _bpp)
+	{
+		if (_bpp == 32)
+		{
+			std::tie(_composedBuffer, _composedSurface) = Surface::NewPair32Bit(compW, compH);
+			SDL_SetAlpha(_composedSurface.get(), 0, 255);
+		}
+		else
+		{
+			std::tie(_composedBuffer, _composedSurface) = Surface::NewPair8Bit(compW, compH);
+		}
+	}
+	if (!_composedSurface)
+		return;
+
+	if (_composedSurface->format->BitsPerPixel == 8 && _surface->format->palette)
+	{
+		SDL_SetColors(_composedSurface.get(), _surface->format->palette->colors, 0, _surface->format->palette->ncolors);
+	}
+
+	static std::vector<int> mapX, uiX;
+	static int cachedCompW = 0, cachedMapW = 0, cachedBaseW = 0;
+
+	if (cachedCompW != compW || cachedMapW != mapW || cachedBaseW != _baseWidth)
+	{
+		cachedCompW = compW;
+		cachedMapW = mapW;
+		cachedBaseW = _baseWidth;
+		mapX.resize(compW);
+		uiX.resize(compW);
+
+		for (int x = 0; x < compW; ++x)
+		{
+			mapX[x] = std::min(mapW - 1, (x * mapW) / compW);
+			uiX[x] = std::min(_baseWidth - 1, (x * _baseWidth) / compW);
+		}
+	}
+
+	SDL_LockSurface(_mapSurface);
+	SDL_LockSurface(_surface.get());
+	SDL_LockSurface(_composedSurface.get());
+
+	if (_surface->format->BytesPerPixel == 4 && _composedSurface->format->BytesPerPixel == 4)
+	{	// 32-bit and OGL
+		Uint32 pal32[256] {};
+
+		const SDL_Color* pal = _mapSurface->format->palette ? _mapSurface->format->palette->colors : deferredPalette;
+		for (int i = 0; i < 256; ++i)
+		{
+			pal32[i] = SDL_MapRGBA(_composedSurface->format, pal[i].r, pal[i].g, pal[i].b, 255);
+		}
+
+		const Uint32 markerColor = SDL_MapRGB(_surface->format, 1, 0, 1);
+		for (int y = 0; y < compH; ++y)
+		{
+			const int syMap = std::min(mapH - 1, (y * mapH) / compH);
+			const int syUI = std::min(_baseHeight - 1, (y * _baseHeight) / compH);
+
+			const Uint8* rowMap = (const Uint8*)_mapSurface->pixels + syMap * _mapSurface->pitch;
+			const Uint32* rowUI = (const Uint32*)((const Uint8*)_surface->pixels + syUI * _surface->pitch);
+			Uint32* rowDst = (Uint32*)((Uint8*)_composedSurface->pixels + y * _composedSurface->pitch);
+
+			for (int x = 0; x < compW; ++x)
+			{
+				const Uint32 uiPixel = rowUI[uiX[x]];
+				rowDst[x] = (uiPixel == markerColor) ? pal32[rowMap[mapX[x]]] : uiPixel;
+			}
+		}
+	}
+	else
+	{	// 8-bit generic software
+		for (int y = 0; y < compH; ++y)
+		{
+			const int syMap = std::min(mapH - 1, (y * mapH) / compH);
+			const int syUI = std::min(_baseHeight - 1, (y * _baseHeight) / compH);
+
+			const Uint8* rowMap = (const Uint8*)_mapSurface->pixels + syMap * _mapSurface->pitch;
+			const Uint8* rowUI = (const Uint8*)_surface->pixels + syUI * _surface->pitch;
+			Uint8* rowDst = (Uint8*)_composedSurface->pixels + y * _composedSurface->pitch;
+
+			for (int x = 0; x < compW; ++x)
+			{
+				const Uint8 uiPixel = rowUI[uiX[x]];
+				rowDst[x] = (uiPixel != 0) ? uiPixel : rowMap[mapX[x]];
+			}
+		}
+	}
+
+	SDL_UnlockSurface(_composedSurface.get());
+	SDL_UnlockSurface(_surface.get());
+	SDL_UnlockSurface(_mapSurface);
 }
 
 /**
@@ -264,6 +408,10 @@ void Screen::setPalette(const SDL_Color* colors, int firstcolor, int ncolors, bo
 
 	SDL_SetColors(_surface.get(), const_cast<SDL_Color *>(colors), firstcolor, ncolors);
 
+	if (_composedSurface && _composedSurface->format->BitsPerPixel == 8)
+	{	// refresh color for composed surface
+		SDL_SetColors(_composedSurface.get(), const_cast<SDL_Color*>(colors), firstcolor, ncolors);
+	}
 	// defer actual update of screen until SDL_Flip()
 	if (immediately && _screen->format->BitsPerPixel == 8 && SDL_SetColors(_screen, const_cast<SDL_Color *>(colors), firstcolor, ncolors) == 0)
 	{
@@ -490,6 +638,16 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 				Options::useOpenGLShader = "";
 			}
 		}
+
+		glMapOutput.init(_baseWidth, _baseHeight);
+		_glMapWidth = _baseWidth;
+		_glMapHeight = _baseHeight;
+		glMapOutput.linear = Options::useOpenGLSmoothing;
+		if (!noShaders && FileMap::fileExists(Options::useOpenGLShader))
+		{
+			glMapOutput.set_shader(Options::useOpenGLShader.c_str());
+		}
+
 		glOutput.setVSync(Options::vSyncForOpenGL);
 #endif
 	}

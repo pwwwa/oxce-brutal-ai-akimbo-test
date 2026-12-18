@@ -108,7 +108,8 @@ Map::Map(Game *game, int width, int height, int x, int y, int visibleMapHeight) 
 	_game(game), _isTFTD(false), _arrow(0), _altArrow(0), _scanArrow(0), _anyIndicator(false), _isAltPressed(false), _isCtrlPressed(false),
 	_selectorX(0), _selectorY(0), _mouseX(0), _mouseY(0), _cursorType(CT_NORMAL), _cursorSize(1), _animFrame(0),
 	_followProjectile(true), _projectileInFOV(false), _explosionInFOV(false), _launch(false), _visibleMapHeight(visibleMapHeight),
-	_unitDying(false), _smoothingEngaged(false), _flashScreen(false), _bgColor(15), _projectileSet(0), _showObstacles(false), _showInfoOnCursor(false)
+	_unitDying(false), _smoothingEngaged(false), _flashScreen(false), _bgColor(15), _projectileSet(0), _showObstacles(false), _showInfoOnCursor(false),
+	_viewWidth(width), _viewHeight(height), _zoomSurface(nullptr)
 {
 	// TODO: extract to a better place later
 	for (const auto& pair : Options::mods)
@@ -256,6 +257,12 @@ Map::~Map()
 	delete _camera;
 	delete _txtAccuracy;
 
+	if (_game && _game->getScreen())
+	{
+		_game->getScreen()->setMapSurface(nullptr);
+	}
+	delete _zoomSurface;
+
 	for (Projectile* stray : _strays)
 	{
 		delete stray;
@@ -355,14 +362,36 @@ void Map::draw()
 	// we use colour 15 because that actually corresponds to the colour we DO want in all variations of the xcom and tftd palettes.
 	// Note: un-hardcoded the color from 15 to ruleset value, default 15
 	_redraw = false;
+
+
+	if (_zoomSurface)
+	{
+		// pWWWa: Set unique color marker RGB (1,0,1) on 253 index for map background dif and black color of UI (15 index) for OpenGL (32 bit). TODO: redux to 0 index ?
+		SDL_Color marker = {1, 0, 1, 0};
+		SDL_SetColors(this->getSurface(), &marker, 253, 1);
+
+		ShaderDrawFunc(
+			[](Uint8& dest, Uint8 color)
+			{
+				dest = color;
+			},
+			ShaderSurface(this),
+			ShaderScalar<Uint8>(253));
+		_game->getScreen()->setMapSurface(_zoomSurface->getSurface());
+	}
+	else
+	{
+		_game->getScreen()->setMapSurface(nullptr);
+	}
+
+	Surface* targetSurface = _zoomSurface ? _zoomSurface : this;
 	ShaderDrawFunc(
 		[](Uint8& dest, Uint8 color)
 		{
 			dest = color;
 		},
-		ShaderSurface(this),
-		ShaderScalar<Uint8>(Palette::blockOffset(0) + _bgColor)
-	);
+		ShaderSurface(targetSurface),
+		ShaderScalar<Uint8>(Palette::blockOffset(0) + _bgColor));
 
 	Tile *t;
 
@@ -404,10 +433,14 @@ void Map::draw()
 
 	if ((_save->getSelectedUnit() && _save->getSelectedUnit()->getVisible()) || _unitDying || _save->getSide() == FACTION_PLAYER || _save->getDebugMode() || _projectileInFOV || _explosionInFOV)
 	{
-		drawTerrain(this);
+		drawTerrain(targetSurface);
 	}
 	else
 	{
+		if (_zoomSurface)
+		{
+			_game->getScreen()->setMapSurface(nullptr);
+		}
 		_message->blit(this->getSurface());
 	}
 }
@@ -442,6 +475,10 @@ void Map::setPalette(const SDL_Color *colors, int firstcolor, int ncolors)
 	refreshHiddenMovementBackground();
 	_message->initText(_game->getMod()->getFont("FONT_BIG"), _game->getMod()->getFont("FONT_SMALL"), _game->getLanguage());
 	_message->setText(_game->getLanguage()->getString("STR_HIDDEN_MOVEMENT"), _game->getLanguage()->getString("STR_THINKING"));
+	if (_zoomSurface)
+	{
+		_zoomSurface->setPalette(colors, firstcolor, ncolors);
+	}
 }
 
 void Map::refreshHiddenMovementBackground()
@@ -937,8 +974,8 @@ void Map::drawTerrain(Surface *surface)
 				const Position expTilePos = explosion->getPosition().toTile();
 				const int currentFrame = std::max(0, (explosion->isBig() || explosion->isHit()) ? explosion->getCurrentFrame() : explosion->getCurrentFrame() - 6);
 				const int explFrames = std::max(explosion->getFrames(), explosion->isBig() ? explosion->EXPLODE_FRAMES : (explosion->isHit() ? explosion->HIT_FRAMES : explosion->BULLET_FRAMES));
-				const int animStep = (currentFrame % explFrames) / 2;
-				const int radius = std::max(0, (explosion->isBig() ? explFrames + 2 : explFrames / 2) - animStep);
+				const int animStep = (currentFrame % explFrames); // / 2;
+				const int radius = std::max(1, (explosion->isBig() ? explFrames + 2 : explFrames / 2) - animStep);
 
 				handleLight(radius, expTilePos);			
 			}
@@ -1002,7 +1039,6 @@ void Map::drawTerrain(Surface *surface)
 		}
 	};
 
-	// if we got bullet, get the highest x and y tiles to draw it on
 	// if we got bullet, follow the lead projectile with the camera
 	if (!_projectiles.empty())
 	{
@@ -1041,13 +1077,15 @@ void Map::drawTerrain(Surface *surface)
 				_camera->setMapOffset(newCam);
 				_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
 			}
+
+			int visHeight = getVisibleMapHeight();
 			if (_smoothCamera)
 			{
 				if (_launch)
 				{
 					_launch = false;
 					if ((bulletPositionScreen.x < 1 || bulletPositionScreen.x > surface->getWidth() - 1 ||
-						 bulletPositionScreen.y < 1 || bulletPositionScreen.y > _visibleMapHeight - 1))
+						 bulletPositionScreen.y < 1 || bulletPositionScreen.y > visHeight - 1))
 					{
 						_camera->centerOnPosition(Position(bulletLowX, bulletLowY, bulletHighZ), false);
 						_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
@@ -1056,14 +1094,14 @@ void Map::drawTerrain(Surface *surface)
 				if (!_smoothingEngaged)
 				{
 					if (bulletPositionScreen.x < 1 || bulletPositionScreen.x > surface->getWidth() - 1 ||
-						bulletPositionScreen.y < 1 || bulletPositionScreen.y > _visibleMapHeight - 1)
+						bulletPositionScreen.y < 1 || bulletPositionScreen.y > visHeight - 1)
 					{
 						_smoothingEngaged = true;
 					}
 				}
 				else
 				{
-					_camera->jumpXY(surface->getWidth() / 2 - bulletPositionScreen.x, _visibleMapHeight / 2 - bulletPositionScreen.y);
+					_camera->jumpXY(surface->getWidth() / 2 - bulletPositionScreen.x, visHeight / 2 - bulletPositionScreen.y);
 				}
 			}
 			else
@@ -1084,12 +1122,12 @@ void Map::drawTerrain(Surface *surface)
 					}
 					else if (bulletPositionScreen.y < 0)
 					{
-						_camera->jumpXY(0, +_visibleMapHeight);
+						_camera->jumpXY(0, + visHeight);
 						enough = false;
 					}
-					else if (bulletPositionScreen.y > _visibleMapHeight)
+					else if (bulletPositionScreen.y > visHeight)
 					{
-						_camera->jumpXY(0, -_visibleMapHeight);
+						_camera->jumpXY(0, - visHeight);
 						enough = false;
 					}
 					_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
@@ -1552,7 +1590,7 @@ void Map::drawTerrain(Surface *surface)
 									dest = transparetOffsets[dest];
 								}
 							},
-							ShaderSurface(this),
+							ShaderSurface(surface),
 							ShaderMove(pixelMask, vaporX, vaporY)
 						);
 					}
@@ -1638,7 +1676,7 @@ void Map::drawTerrain(Surface *surface)
 									dest = transparetOffsets[dest];
 								}
 							},
-							ShaderSurface(this),
+							ShaderSurface(surface),
 							ShaderMove(pixelMask, vaporX, vaporY)
 						);
 					}
@@ -1958,8 +1996,8 @@ void Map::drawTerrain(Surface *surface)
 
 											int distanceSq = action->actor->distance3dToPositionSq(Position(itX, itY, itZ));
 											bool outOfRange = !(action->type == BA_AKIMBOSHOT && action->actor->isAkimbo())
-												? weapon->isOutOfRange(distanceSq)
-												: action->actor->getLeftHandWeapon()->getRules()->isOutOfRange(distanceSq) || action->actor->getRightHandWeapon()->getRules()->isOutOfRange(distanceSq);
+															? weapon->isOutOfRange(distanceSq)
+															: action->actor->getLeftHandWeapon()->getRules()->isOutOfRange(distanceSq) || action->actor->getRightHandWeapon()->getRules()->isOutOfRange(distanceSq);
 
 											if (isSniperShot)
 											{
@@ -2607,8 +2645,10 @@ void Map::mouseOver(Action *action, State *state)
 void Map::setSelectorPosition(int mx, int my)
 {
 	int oldX = _selectorX, oldY = _selectorY;
+	const int vx = (mx * getViewWidth()) / std::max(1, getWidth());
+	const int vy = (my * getViewHeight()) / std::max(1, getHeight());
 
-	_camera->convertScreenToMap(mx, my + _spriteHeight/4, &_selectorX, &_selectorY);
+	_camera->convertScreenToMap(vx, vy + _spriteHeight/4, &_selectorX, &_selectorY);
 
 	if (oldX != _selectorX || oldY != _selectorY)
 	{
@@ -3155,6 +3195,7 @@ void Map::setHeight(int height)
 	_visibleMapHeight = height - _iconHeight;
 	_message->setHeight((_visibleMapHeight < 200)? _visibleMapHeight : 200);
 	_message->setY((_visibleMapHeight - _message->getHeight()) / 2);
+	setViewResolution(getWidth(), height, true);
 }
 
 /**
@@ -3166,6 +3207,49 @@ void Map::setWidth(int width)
 	int dX = width - getWidth();
 	Surface::setWidth(width);
 	_message->setX(_message->getX() + dX / 2);
+	setViewResolution(width, getHeight(), true);
+}
+/* Set updated Map resolution after zoom hotkey
+* @param viewW actual Map width
+* @param viewH actual Map height
+* @param reset need to reset graphic filter (default false).
+*/
+void Map::setViewResolution(int viewW, int viewH, bool reset)
+{
+	viewW = std::max(1, viewW);
+	viewH = std::max(1, viewH);
+
+	const int oldW = getViewWidth();
+	const int oldVisH = getVisibleMapHeight();
+
+	_viewWidth = viewW;
+	_viewHeight = viewH;
+	if (_game && _game->getScreen())
+	{
+		_game->getScreen()->setMapSurface(nullptr);
+	}
+	delete _zoomSurface;
+	_zoomSurface = nullptr;
+
+	if (!reset)
+	{
+		_zoomSurface = new Surface(_viewWidth, _viewHeight);
+		_zoomSurface->setPalette(getPalette());
+		if (_game && _game->getScreen())
+		{
+			_game->getScreen()->setMapSurface(_zoomSurface->getSurface());
+		}
+	}
+
+	const int newW = getViewWidth();
+	const int newVisH = getVisibleMapHeight();
+	if (_camera)
+	{
+		_camera->resize();
+		_camera->jumpXY((newW - oldW) / 2, (newVisH - oldVisH) / 2);
+	}
+	refreshSelectorPosition();
+	_redraw = true;
 }
 
 /**

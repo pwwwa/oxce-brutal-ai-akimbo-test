@@ -128,7 +128,7 @@ void OpenGL::resize(unsigned width, unsigned height)
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, surface->pitch / surface->format->BytesPerPixel);
 	glErrorCheck();
 	glTexImage2D(GL_TEXTURE_2D,
-		/* mip-map level = */ 0, /* internal format = */ GL_RGB16_EXT,
+		/* mip-map level = */ 0, /* internal format = */ GL_RGBA8,
 		width, height, /* border = */ 0, /* format = */ GL_BGRA,
 		iformat, buffer);
 	glErrorCheck();
@@ -149,10 +149,17 @@ void OpenGL::clear() {
 	glErrorCheck();
 }
 
-void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand)
+void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand, bool clearScreen)
 {
 	while (glGetError() != GL_NO_ERROR); // clear possible error from who knows where
-	clear();
+	if (clearScreen)
+	{
+		clear();
+	}
+	
+	glBindTexture(GL_TEXTURE_2D, gltexture);
+	glErrorCheck();
+
 	if (shader_support && glprogram)
 	{
 		glUseProgram(glprogram);
@@ -171,7 +178,7 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 		location = glGetUniformLocation(glprogram, "rubyTextureSize");
 		glUniform2fv(location, 1, textureSize);
 		glErrorCheck();
-    }
+	}
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
@@ -195,8 +202,8 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 	glErrorCheck();
 
 	glTexSubImage2D(GL_TEXTURE_2D,
-		/* mip-map level = */ 0, /* x = */ 0, /* y = */ 0,
-		iwidth, iheight, GL_BGRA, iformat, buffer);
+					/* mip-map level = */ 0, /* x = */ 0, /* y = */ 0,
+					iwidth, iheight, GL_BGRA, iformat, buffer);
 
 
 	//OpenGL projection sets 0,0 as *bottom-left* of screen.
@@ -236,7 +243,7 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 	}
 	glErrorCheck();
 
-    if (shader_support)
+	if (shader_support)
 	{
 		glUseProgram(0);
 		glErrorCheck();
@@ -354,9 +361,22 @@ static GLuint createShader(GLenum type, const char *source)
 	return shader;
 }
 
-void OpenGL::set_fragment_shader(const char *source)
+void OpenGL::set_fragment_shader(const char* source)
 {
-	GLint fragmentshader = createShader(GL_FRAGMENT_SHADER, source);
+	// pWWWa: prevent to do not recolor map in black
+	std::string src(source);
+	const size_t mainPos = src.find("void main");
+	if (mainPos != std::string::npos)
+	{
+		const size_t bracePos = src.find('{', mainPos);
+		const size_t endBracePos = src.rfind('}');
+		if (bracePos != std::string::npos && endBracePos != std::string::npos && endBracePos > bracePos)
+		{
+			src.insert(endBracePos, "\tif (distance(gl_FragColor.rgb, vec3(0.00392157, 0.0, 0.00392157)) < 0.003) discard;\n");
+		}
+	}
+
+	GLint fragmentshader = createShader(GL_FRAGMENT_SHADER, src.c_str());
 	if (fragmentshader)
 	{
 		glAttachShader(glprogram, fragmentshader);

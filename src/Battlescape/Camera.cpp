@@ -107,10 +107,13 @@ void Camera::mouseRelease(Action *action, State *)
 		_scrollTrigger = false;
 		int posX = action->getXMouse();
 		int posY = action->getYMouse();
-		if ((posX < (SCROLL_BORDER * action->getXScale()) && posX > 0)
-			|| (posX > (_screenWidth - SCROLL_BORDER) * action->getXScale())
-			|| (posY < (SCROLL_BORDER * action->getYScale()) && posY > 0)
-			|| (posY > (_screenHeight - SCROLL_BORDER) * action->getYScale()))
+		const double scaleX = action->getXScale() * _map->getZoomX();
+		const double scaleY = action->getYScale() * _map->getZoomY();
+
+		if ((posX < (SCROLL_BORDER * scaleX) && posX > 0)			// was (SCROLL_BORDER * action->getXScale()) && posX > 0)
+			|| (posX > (_screenWidth - SCROLL_BORDER) * scaleX)	// was (_screenWidth - SCROLL_BORDER) * action->getXScale()
+			|| (posY < (SCROLL_BORDER * scaleY) && posY > 0)		// was (SCROLL_BORDER * action->getYScale()) && posY > 0)
+			|| (posY > (_screenHeight - SCROLL_BORDER) * scaleY))	// was: (_screenHeight - SCROLL_BORDER) * action->getYScale()
 			// A cheap hack to avoid handling this event as a click
 			// on the map when the mouse is on the scroll-border
 			action->getDetails()->button.button = 0;
@@ -134,36 +137,38 @@ void Camera::mouseOver(Action *action, State *)
 		int posX = action->getXMouse();
 		int posY = action->getYMouse();
 		int scrollSpeed = Options::battleScrollSpeed;
+		const double scaleX = action->getXScale() * _map->getZoomX();
+		const double scaleY = action->getYScale() * _map->getZoomY();
 
 		//left scroll
-		if (posX < (SCROLL_BORDER * action->getXScale()) && posX >= 0)
+		if (posX < (SCROLL_BORDER * scaleX) && posX >= 0)
 		{
 			_scrollMouseX = scrollSpeed;
 			// if close to top or bottom, also scroll diagonally
 			//downleft
-			if (posY < (SCROLL_DIAGONAL_EDGE * action->getYScale()) && posY >= 0)
+			if (posY < (SCROLL_DIAGONAL_EDGE * scaleY) && posY >= 0)
 			{
 				_scrollMouseY = scrollSpeed/2;
 			}
 			//upleft
-			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
+			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * scaleY)
 			{
 				_scrollMouseY = -scrollSpeed/2;
 			}
 			else _scrollMouseY = 0;
 		}
 		//right scroll
-		else if (posX > (_screenWidth - SCROLL_BORDER) * action->getXScale())
+		else if (posX > (_screenWidth - SCROLL_BORDER) * scaleX)
 		{
 			_scrollMouseX = -scrollSpeed;
 			// if close to top or bottom, also scroll diagonally
 			//downright
-			if (posY <= (SCROLL_DIAGONAL_EDGE * action->getYScale()) && posY >= 0)
+			if (posY <= (SCROLL_DIAGONAL_EDGE * scaleY) && posY >= 0)
 			{
 				_scrollMouseY = scrollSpeed/2;
 			}
 			//upright
-			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
+			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * scaleY)
 			{
 				_scrollMouseY = -scrollSpeed/2;
 			}
@@ -175,36 +180,36 @@ void Camera::mouseOver(Action *action, State *)
 		}
 
 		//up
-		if (posY < (SCROLL_BORDER * action->getYScale()) && posY >= 0)
+		if (posY < (SCROLL_BORDER * scaleY) && posY >= 0)
 		{
 			_scrollMouseY = scrollSpeed;
 			// if close to left or right edge, also scroll diagonally
 			//up left
-			if (posX < (SCROLL_DIAGONAL_EDGE * action->getXScale()) && posX >= 0)
+			if (posX < (SCROLL_DIAGONAL_EDGE * scaleX) && posX >= 0)
 			{
 				_scrollMouseX = scrollSpeed;
 				_scrollMouseY /=2;
 			}
 			//up right
-			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
+			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * scaleX)
 			{
 				_scrollMouseX = -scrollSpeed;
 				_scrollMouseY /=2;
 			}
 		}
 		//down
-		else if (posY > (_screenHeight- SCROLL_BORDER) * action->getYScale())
+		else if (posY > (_screenHeight- SCROLL_BORDER) * scaleY)
 		{
 			_scrollMouseY = -scrollSpeed;
 			// if close to left or right edge, also scroll diagonally
 			//down left
-			if (posX < (SCROLL_DIAGONAL_EDGE * action->getXScale()) && posX >= 0)
+			if (posX < (SCROLL_DIAGONAL_EDGE * scaleX) && posX >= 0)
 			{
 				_scrollMouseX = scrollSpeed;
 				_scrollMouseY /=2;
 			}
 			//down right
-			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
+			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * scaleX)
 			{
 				_scrollMouseX = -scrollSpeed;
 				_scrollMouseY /=2;
@@ -604,8 +609,8 @@ __________
 			|| screenPos.x >= _screenWidth + sizex
 			|| screenPos.y < 0 - sizey
 			|| screenPos.y >= _screenHeight + sizey ) return false; //totally outside
-		int side = ( _screenWidth - _map->getIconWidth() ) / 2;
-		if ( (screenPos.y < (_screenHeight - _map->getIconHeight()) + sizey) ) return true; //above icons
+		int side = ( _screenWidth - _map->getViewIconWidth() ) / 2; // was: ( _screenWidth - _map->getIconWidth() ) / 2;
+		if ( (screenPos.y < (_screenHeight - _map->getViewIconHeight()) + sizey) ) return true; //above icons
 		if ( (side > 1) && ( (screenPos.x < side + sizex) || (screenPos.x >= (_screenWidth - side - sizex)) ) ) return true; //at sides (if there are any)
 		return false;
 	}
@@ -623,9 +628,9 @@ __________
  */
 void Camera::resize()
 {
-	_screenWidth = _map->getWidth();
-	_screenHeight = _map->getHeight();
-	_visibleMapHeight = _map->getHeight() - _map->getIconHeight();
+	_screenWidth = _map->getViewWidth();		 // getWidth();
+	_screenHeight = _map->getViewHeight();			 // getHeight();
+	_visibleMapHeight = _map->getVisibleMapHeight(); // getHeight() - _map->getIconHeight();
 }
 
 void Camera::stopKeyScrolling()

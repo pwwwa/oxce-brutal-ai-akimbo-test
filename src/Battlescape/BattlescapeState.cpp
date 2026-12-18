@@ -981,11 +981,14 @@ void BattlescapeState::mapOver(Action *action)
 		}
 
 		// Scrolling
+		const double scaleX = action->getXScale() * _map->getZoomX();
+		const double scaleY = action->getYScale() * _map->getZoomY();
+
 		if (Options::battleDragScrollInvert)
 		{
 			_map->getCamera()->setMapOffset(_mapOffsetBeforeMouseScrolling);
-			int scrollX = -(int)((double)_totalMouseMoveX / action->getXScale());
-			int scrollY = -(int)((double)_totalMouseMoveY / action->getYScale());
+			int scrollX = -(int)((double)_totalMouseMoveX / scaleX);
+			int scrollY = -(int)((double)_totalMouseMoveY / scaleY);
 			Position delta2 = _map->getCamera()->getMapOffset();
 			_map->getCamera()->scrollXY(scrollX, scrollY, true);
 			delta2 = _map->getCamera()->getMapOffset() - delta2;
@@ -993,8 +996,8 @@ void BattlescapeState::mapOver(Action *action)
 			// Keep the limits...
 			if (scrollX != delta2.x || scrollY != delta2.y)
 			{
-				_totalMouseMoveX = -(int) (delta2.x * action->getXScale());
-				_totalMouseMoveY = -(int) (delta2.y * action->getYScale());
+				_totalMouseMoveX = -(int) (delta2.x * scaleX);
+				_totalMouseMoveY = -(int) (delta2.y * scaleY);
 			}
 
 			if (Options::touchEnabled == false)
@@ -1008,8 +1011,8 @@ void BattlescapeState::mapOver(Action *action)
 		{
 			Position delta = _map->getCamera()->getMapOffset();
 			_map->getCamera()->setMapOffset(_mapOffsetBeforeMouseScrolling);
-			int scrollX = (int)((double)_totalMouseMoveX / action->getXScale());
-			int scrollY = (int)((double)_totalMouseMoveY / action->getYScale());
+			int scrollX = (int)((double)_totalMouseMoveX / scaleX);
+			int scrollY = (int)((double)_totalMouseMoveY / scaleY);
 			Position delta2 = _map->getCamera()->getMapOffset();
 			_map->getCamera()->scrollXY(scrollX, scrollY, true);
 			delta2 = _map->getCamera()->getMapOffset() - delta2;
@@ -1018,16 +1021,16 @@ void BattlescapeState::mapOver(Action *action)
 			// Keep the limits...
 			if (scrollX != delta2.x || scrollY != delta2.y)
 			{
-				_totalMouseMoveX = (int) (delta2.x * action->getXScale());
-				_totalMouseMoveY = (int) (delta2.y * action->getYScale());
+				_totalMouseMoveX = (int) (delta2.x * scaleX);
+				_totalMouseMoveY = (int) (delta2.y * scaleY);
 			}
 
 			int barWidth = _game->getScreen()->getCursorLeftBlackBand();
 			int barHeight = _game->getScreen()->getCursorTopBlackBand();
-			int cursorX = _cursorPosition.x + Round(delta.x * action->getXScale());
-			int cursorY = _cursorPosition.y + Round(delta.y * action->getYScale());
-			_cursorPosition.x = Clamp(cursorX, barWidth, _game->getScreen()->getWidth() - barWidth - (int)(Round(action->getXScale())));
-			_cursorPosition.y = Clamp(cursorY, barHeight, _game->getScreen()->getHeight() - barHeight - (int)(Round(action->getYScale())));
+			int cursorX = _cursorPosition.x + Round(delta.x * scaleX);
+			int cursorY = _cursorPosition.y + Round(delta.y * scaleY);
+			_cursorPosition.x = Clamp(cursorX, barWidth, _game->getScreen()->getWidth() - barWidth - (int)(Round(scaleX)));
+			_cursorPosition.y = Clamp(cursorY, barHeight, _game->getScreen()->getHeight() - barHeight - (int)(Round(scaleY)));
 
 			if (Options::touchEnabled == false)
 			{
@@ -3268,8 +3271,110 @@ inline void BattlescapeState::handle(Action *action)
 				}
 
 				/************************************\
-				* BATTLESCAPE SCALE SWITCHER HOTKEYS * 
+				* BATTLESCAPE SCALE SWITCHER HOTKEYS *
 				\************************************/
+				static int mapScale = Options::battlescapeScale;
+				static int lastBaseScale = Options::battlescapeScale;
+
+				if (lastBaseScale != Options::battlescapeScale)
+				{
+					lastBaseScale = Options::battlescapeScale;
+					mapScale = Options::battlescapeScale;
+				}
+
+				int& activeScale = ctrlPressed ? Options::battlescapeScale : mapScale;
+
+				if (!isBusy() && ((key == Options::keyAddBattleScale && activeScale <= 10 && activeScale != 0) ||
+								  (key == Options::keySubBattleScale && activeScale >= 0 && activeScale != 5)))
+				{
+					if (key == Options::keyAddBattleScale)
+					{
+						switch (activeScale)
+						{	// Remap scaler switching order for smoother upscale sequence and avoid extra scalers
+							case 10: activeScale = 0;  break; // 10x        -> Original pWWWa: yeah, weird, but let allow to switch it for 4k+ display players
+							case 0:	 activeScale = 10; break; // Original   -> 10x
+							case 1:	 activeScale = 9;  break; // Scale_1.5x -> 8x
+							case 2:	 activeScale = 8;  break; // Scale_2x	-> 6x
+							case 3:	 activeScale = 6;  break;
+							case 4:	 activeScale = 3;  break;
+							case 5:	 activeScale = 4;  break;
+							default: ++activeScale;
+						}
+					}
+
+					if (key == Options::keySubBattleScale)
+					{
+						switch (activeScale)
+						{	// Rearrange scaler switching order for smoother downscale sequence and avoid extra scalers
+							case 0:	activeScale = 10; break; // Original  -> 8x
+							case 1:	activeScale = 9;  break; // Scale_1.5 -> 6x
+							case 2:	activeScale = 8;  break; // Scale_2x  -> 5x
+							case 6:	activeScale = 3;  break;
+							case 3:	activeScale = 4;  break;
+							case 4:	activeScale = 5;  break;
+							default: --activeScale;
+						}
+					}
+
+					if (!ctrlPressed)
+					{
+						// pWWWa: change map scale only, UI stays the same TODO: essentially it is copy-paste of resize() part
+						int divisor = 1;
+						double pixelRatioY = Options::nonSquarePixelRatio ? 1.2 : 1.0;
+						int targetW = Options::baseXResolution;
+						int targetH = Options::baseYResolution;
+
+						switch (mapScale)
+						{
+						case SCALE_SCREEN_DIV_10: divisor = 10;	break;
+						case SCALE_SCREEN_DIV_8: divisor = 8; break;
+						case SCALE_SCREEN_DIV_6: divisor = 6; break;
+						case SCALE_SCREEN_DIV_5: divisor = 5; break;
+						case SCALE_SCREEN_DIV_4: divisor = 4; break;
+						case SCALE_SCREEN_DIV_3: divisor = 3; break;
+						case SCALE_SCREEN_DIV_2: divisor = 2; break;
+						case SCALE_SCREEN: divisor = 1;	break;
+						case SCALE_ORIGINAL:
+							targetW = Screen::ORIGINAL_WIDTH;
+							targetH = Screen::ORIGINAL_HEIGHT;
+							break;
+						case SCALE_15X:
+							targetW = Screen::ORIGINAL_WIDTH * 1.5;
+							targetH = Screen::ORIGINAL_HEIGHT * 1.5;
+							break;
+						case SCALE_2X:
+							targetW = Screen::ORIGINAL_WIDTH * 2;
+							targetH = Screen::ORIGINAL_HEIGHT * 2;
+							break;
+						}
+						if (mapScale > SCALE_2X)
+						{
+							targetW = std::max(Screen::ORIGINAL_WIDTH, Options::displayWidth / divisor);
+							targetH = std::max(Screen::ORIGINAL_HEIGHT, (int)(Options::displayHeight / pixelRatioY / divisor));
+						}
+						_map->setViewResolution(targetW, targetH);
+					}
+					else
+					{
+						// pWWWa: full rescale with BSS reset for cleaning any glitches
+						mapScale = Options::battlescapeScale;
+						lastBaseScale = Options::battlescapeScale;
+
+						int dX = 0, dY = 0;
+						resize(dX, dY);
+						Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, true);
+						Options::save();
+						Options::updateOptions();
+						_game->getScreen()->resetDisplay(false);
+
+						_game->popState(); // clear current state (no memory leak)
+						BattlescapeState* bs = new BattlescapeState;
+						_game->pushState(bs);
+						_game->getSavedGame()->getSavedBattle()->setBattleState(bs);
+						bs->toggleTouchButtons(false, true); // Try to reactivate the touch buttons
+					}
+				}
+				/** /
 				if (!isBusy() && ( (key == Options::keyAddBattleScale && Options::battlescapeScale <= 10 && Options::battlescapeScale != 0) || 
 								   (key == Options::keySubBattleScale && Options::battlescapeScale >=  0 && Options::battlescapeScale != 5) ) )
 				{
@@ -3318,6 +3423,7 @@ inline void BattlescapeState::handle(Action *action)
 						bs->toggleTouchButtons(false, true);// Try to reactivate the touch buttons
 					}
 				}
+				/**/
 
 				// numpad controls
 				switch (Options::oxceNumpadMove)

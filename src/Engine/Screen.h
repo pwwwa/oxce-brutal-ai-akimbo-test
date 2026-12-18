@@ -49,9 +49,15 @@ private:
 	int _numColors, _firstColor;
 	bool _pushPalette;
 	bool _flickerFix;
-	OpenGL glOutput;
+	OpenGL glOutput, glMapOutput;
+	int _glMapWidth = 0, _glMapHeight = 0;
 	Surface::UniqueBufferPtr _buffer;
 	Surface::UniqueSurfacePtr _surface;
+	SDL_Surface *_mapSurface = nullptr;
+	Surface::UniqueBufferPtr _composedBuffer;
+	Surface::UniqueSurfacePtr _composedSurface;
+	// Compose Map and UI image
+	void composeMapAndUI();
 	/// Sets the _flags and _bpp variables based on game options; needed in more than one place now
 	void makeVideoFlags();
 public:
@@ -68,6 +74,8 @@ public:
 	int getDY() const;
 	/// Gets the internal buffer.
 	SDL_Surface *getSurface();
+	/// Sets an optional independent-resolution background map surface for Battlescape zoom.
+	void setMapSurface(SDL_Surface* mapSurface) { _mapSurface = mapSurface; }
 	/// Handles keyboard events.
 	void handle(Action *action);
 	/// Renders the screen onto the game window.

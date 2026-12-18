@@ -115,6 +115,10 @@ class Map : public InteractiveSurface
 	bool _previewSettingArrows, _previewSettingTu, _previewSettingEnergy;
 	Text *_txtAccuracy;
 	SurfaceSet *_projectileSet;
+	// Zoom-zoom
+	int _viewWidth = 0;
+	int _viewHeight = 0;
+	Surface* _zoomSurface = nullptr;
 
 	void drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Position tileScreenPosition, bool topLayer, BattleUnit* movingUnit = nullptr);
 	void drawTerrain(Surface *surface);
@@ -212,6 +216,17 @@ class Map : public InteractiveSurface
 	int getIconHeight() const;
 	/// Get the icon width.
 	int getIconWidth() const;
+
+	/// Sets virtual resolution of the map viewport (for independent map zoom).
+	void setViewResolution(int viewW, int viewH, bool reset = false);
+	int getViewWidth() const { return _viewWidth > 0 ? _viewWidth : getWidth(); }
+	int getViewHeight() const { return _viewHeight > 0 ? _viewHeight : getHeight(); }
+	int getVisibleMapHeight() const { return (_visibleMapHeight * getViewHeight()) / std::max(1, getHeight()); }
+	int getViewIconHeight() const { return (_iconHeight * getViewHeight()) / std::max(1, getHeight()); }
+	int getViewIconWidth() const { return (_iconWidth * getViewWidth()) / std::max(1, getWidth()); }
+	double getZoomX() const { return (double)getWidth() / std::max(1, getViewWidth()); }
+	double getZoomY() const { return (double)getHeight() / std::max(1, getViewHeight()); }
+
 	/// Convert a map position to a sound angle.
 	int getSoundAngle(const Position& pos) const;
 	/// Reset the camera smoothing bool.
