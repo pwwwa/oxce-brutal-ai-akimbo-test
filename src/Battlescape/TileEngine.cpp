@@ -5048,7 +5048,7 @@ int TileEngine::calculatePierceParabolaVoxel(Position origin, Position target, b
 				result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit); // pick the INSIDE position of impact
 			}
 
-			return false;
+			return true; // false
 		}
 		lastPosition = nextPosition;
 

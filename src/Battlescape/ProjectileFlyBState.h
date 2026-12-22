@@ -62,9 +62,9 @@ class ProjectileFlyBState : public BattleState
 	/// Pops the next waypoint for spray targeting and clamps it to weapon range.
 	Position prepareSprayTarget(BattleItem* gun);
 	/// Creates a projectile (and shotgun pellets, if any) for a single gun.
-	bool spawnGunShot(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel, double accuracyDivider, bool useCustomOrigin, std::vector<GroupRound>& out);
+	bool spawnGunShot(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel, double accuracyDivider);
 	/// Creates additional shotgun pellets around the lead trajectory.
-	void traceGunPellets(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel, std::vector<GroupRound>& out);
+	void traceGunPellets(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel);
 	/// Syncs active flying projectiles with the map.
 	void syncMapProjectiles();
 	/// Advances all active projectiles in the group by one tick.

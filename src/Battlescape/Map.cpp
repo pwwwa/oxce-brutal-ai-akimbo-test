@@ -349,7 +349,11 @@ void Map::draw()
 {
 	if (!_strays.empty())
 	{
-		_redraw = true;
+		moveStrays();
+		if (!_strays.empty())
+		{
+			_redraw = true;
+		}
 	}
 
 	if (!_redraw)
@@ -2962,6 +2966,10 @@ void Map::setProjectiles(std::vector<Projectile*> projectiles)
 	}
 }
 
+/**
+ * Hands off-map pellets over to fly out on their own while the next turn or shot goes on.
+ * @param strays Projectile vector 
+ */
 /// Hands off-map pellets over to fly out on their own while the next turn or shot goes on.
 void Map::addStrays(std::vector<Projectile*> &strays)
 {
@@ -2969,6 +2977,10 @@ void Map::addStrays(std::vector<Projectile*> &strays)
 	strays.clear();
 }
 
+/**
+ * Advances off-map stray projectiles in the background and deletes them once
+ * they reach the end of their trajectories.
+ */
 void Map::moveStrays()
 {
 	if (_strays.empty())
@@ -3000,7 +3012,9 @@ void Map::moveStrays()
 		}
 	}
 }
-
+/**
+ * Animate explosions animation (transfered from ExplosionBState::think())
+ */
 void Map::animateExplosions()
 {
 	if (_explosions.empty())

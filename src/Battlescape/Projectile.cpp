@@ -1392,7 +1392,7 @@ bool Projectile::canPierceFly()
 	VoxelType voxel = _save->getTileEngine()->voxelCheck(getPosition(), _action.actor);
 
 	if (voxel == V_EMPTY || voxel == V_OUTOFBOUNDS || _action.piercePower <= 0)
-	{
+	{	// pWWWa: "Empty spaces, what are we living for..." (c)
 		return true;
 	}
 
@@ -1451,15 +1451,15 @@ bool Projectile::canPierceFly()
 	/**/
 
 	if (voxel == V_UNIT)
-	{	// let arrange further handling of impacted units
+	{	//  Arrange further handling of impacted units
 		if (victim && victim->getHealth() < victimHP)
-		{
+		{	// pWWWa: victim is penetrated -> let add them to list of untouchables.
 			_piercedUnits.push_back(victim);
 			needHit = false;
 		}
 
 		if (!_save->getBattleGame()->areAllEnemiesNeutralized())
-		{
+		{	// For statistics (who are care about this ?)
 			ProjectileFlyBState::projectileHitUnit(_save->getBattleGame(), _action, const_cast<BattleItem*>(_ammo), getPosition());
 		}
 
@@ -1469,7 +1469,7 @@ bool Projectile::canPierceFly()
 		_save->getBattleGame()->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED / 5); // Alt solution: _parent->setStateInterval(50/3)
 	}
 	else
-	{ // let arrange further handling of impacted HE terrain objects with queued dummy EBS
+	{	// arrange further handling of impacted HE terrain objects with queued dummy EBS
 		if (_save->getTileEngine()->checkForTerrainExplosions())
 		{
 			_save->getBattleGame()->statePushNext(new ExplosionBState(_save->getBattleGame(), getLastPositions(), BattleActionAttack{BA_NONE, attack.attacker}, tile, false, 0, 0));
