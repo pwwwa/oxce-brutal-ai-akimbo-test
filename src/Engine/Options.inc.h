@@ -221,6 +221,7 @@ OPT SDLKey keyClearLeftHand;
 OPT bool noMultiHitHE, altArrowScheme, singleBoom, altSpottedUnits;
 OPT int moraleAttackSuccessNotify, akimboMod, oxceNumpadMove, floatUnitBobNShade, animateIndicators, dynamicFlash;
 OPT SDLKey keyBattleActionItem6, keyBattleReserveAkimbo, keyAddBattleScale, keySubBattleScale;
+OPT bool rtDrawnGroupMove, rtGroupButtons;
 
 OPT int battleXcomSpeedOrig;
 OPT int battleAlienSpeedOrig;
