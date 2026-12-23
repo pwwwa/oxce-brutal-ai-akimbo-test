@@ -574,7 +574,6 @@ void createAdvancedOptionsOTHER()
 {
 	// OTHER options General
 	_info.push_back(OptionInfo(OPTION_OTHER, "showCraftHangar", &showCraftHangar, false, "STR_SHOW_CRAFT_HANGAR", "STR_GENERAL"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "akimboMod", &akimboMod, 0, "STR_AKIMBO_MOD", "STR_GENERAL"));
 
 	// OTHER options Geoscape
 	_info.push_back(OptionInfo(OPTION_OTHER, "dogfightAI", &dogfightAI, true, "STR_DOGFIGHTAI", "STR_GEOSCAPE"));
@@ -586,30 +585,21 @@ void createAdvancedOptionsOTHER()
 	_info.push_back(OptionInfo(OPTION_OTHER, "baseDetectionProbability", &baseDetectionProbability, false, "STR_DISPLAY_BASE_DETECTION_PROBABILITY", "STR_BASESCAPE"));
 
 	// OTHER options Battlescape
-
-	_info.push_back(OptionInfo(OPTION_OTHER, "altSpottedUnits", &altSpottedUnits, false, "STR_ALT_SPOTTED_UNITS", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "dynamicFlash", &dynamicFlash, 0, "STR_DYNAMIC_FLASH", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "floatUnitBobNShade", &floatUnitBobNShade, 0, "STR_FLOAT_UNIT_BOB_N_SHADE", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "animateIndicators", &animateIndicators, 0, "STR_ANIMATE_INDICATORS", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "oxceNumpadUnitMovement", &oxceNumpadMove, 0, "STR_NUMPAD_MOVE", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "singleBoom", &singleBoom, false, "STR_SINGLE_BOOM", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "noMultiHitHE", &noMultiHitHE, false, "STR_NO_MULTI_HIT_HE", "STR_BATTLESCAPE"));
+	// _info.push_back(OptionInfo(OPTION_OTHER, "floatUnitBobbing", &floatUnitBobbing, false, "STR_FLOAT_UNIT_BOBBING", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "diagTerrainMelee", &diagTerrainMelee, false, "STR_DIAG_TERRAIN_MELEE", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "altArrowScheme", &altArrowScheme, false, "STR_ALT_ARROW_SCHEME", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "moraleAttackSuccessNotify", &moraleAttackSuccessNotify, 0, "STR_MORALE_ATTACK_SUCCESS_NOTIFY", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "oxceFOW", &oxceFOW, 0, "STR_FOW", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "oxceFOWColor", &oxceFOWColor, 1, "STR_FOW_COLOR", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "forcedAbsoluteCosts", &forcedAbsoluteCosts, false, "STR_FORCED_ABSOLUTE_COSTS", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "useChanceToHit", &useChanceToHit, true, "STR_BATTLECHANCETOHIT", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "shootingSpreadMode", &shootingSpreadMode, 1, "STR_SHOOTING_SPREAD_MODE", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "useChanceToHit", &useChanceToHit, true, "STR_BATTLECHANCETOHIT", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "battleAltGrenades", &battleAltGrenades, false, "STR_BATTLEALTGRENADES", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "battleThrownSpeed", &battleThrownSpeed, 0, "STR_BATTLETHROWNSPEED", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "updateTurnsSinceSeenByClue", &updateTurnsSinceSeenByClue, true, "STR_UPDATETURNSSINCESEENBYCLUE", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "instantPrime", &instantPrime, false, "STR_INSTANTPRIME", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "strictBlockedChecking", &strictBlockedChecking, false, "STR_STRICTBLOCKEDCHECKING", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "battleTerrainSquishyness", &battleTerrainSquishyness, 1, "STR_BATTLETERRAINSQUISHYNESS", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "oxceFOW", &oxceFOW, 0, "STR_FOW", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "oxceFOWColor", &oxceFOWColor, 1, "STR_FOW_COLOR", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "oxceSmartCtrlEquip", &oxceSmartCtrlEquip, true, "STR_SMARTCONTROLEQUIP", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "battleAltGrenades", &battleAltGrenades, false, "STR_BATTLEALTGRENADES", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OTHER, "instantPrime", &instantPrime, false, "STR_INSTANTPRIME", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "preprimeGrenades", &preprimeGrenades, 1, "STR_PREPRIMEGRENADES", "STR_BATTLESCAPE"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "updateTurnsSinceSeenByClue", &updateTurnsSinceSeenByClue, true, "STR_UPDATETURNSSINCESEENBYCLUE", "STR_BATTLESCAPE"));
 
 	// OTHER options Realistic Accuracy
 	_info.push_back(OptionInfo(OPTION_OTHER, "battleRealisticAccuracy", &battleRealisticAccuracy, false, "STR_BATTLEREALISTICACCURACY", "STR_BATTLERA"));
@@ -638,6 +628,18 @@ void createAdvancedOptionsOTHER()
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultHWP",         &autoCombatDefaultHWP,         true,  "STR_AUTOCOMBAT_DEFAULT_HWP",         "STR_AUTO"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultMindControl", &autoCombatDefaultMindControl, true,  "STR_AUTOCOMBAT_DEFAULT_MINDCONTROL", "STR_AUTO"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultRemain",      &autoCombatDefaultRemain,      false, "STR_AUTOCOMBAT_DEFAULT_REMAIN",		 "STR_AUTO"));
+
+	// Other options Akimbo
+	_info.push_back(OptionInfo(OPTION_OTHER, "akimboMod", &akimboMod, 0, "STR_AKIMBO_MOD", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "singleBoom", &singleBoom, false, "STR_SINGLE_BOOM", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "noMultiHitHE", &noMultiHitHE, false, "STR_NO_MULTI_HIT_HE", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "floatUnitBobNShade", &floatUnitBobNShade, 0, "STR_FLOAT_UNIT_BOB_N_SHADE", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "dynamicFlash", &dynamicFlash, 0, "STR_DYNAMIC_FLASH", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "oxceNumpadUnitMovement", &oxceNumpadMove, 0, "STR_NUMPAD_MOVE", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "animateIndicators", &animateIndicators, 0, "STR_ANIMATE_INDICATORS", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "altSpottedUnits", &altSpottedUnits, false, "STR_ALT_SPOTTED_UNITS", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "altArrowScheme", &altArrowScheme, false, "STR_ALT_ARROW_SCHEME", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "moraleAttackSuccessNotify", &moraleAttackSuccessNotify, 0, "STR_MORALE_ATTACK_SUCCESS_NOTIFY", "STR_AKIMBO_OPTIONS"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "rtDrawnGroupMove", &rtDrawnGroupMove, false, "STR_RT_DRAWN_GROUP_MOVE", "STR_AKIMBO_OPTIONS"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "rtGroupButtons", &rtGroupButtons, false, "STR_RT_GROUP_BUTTONS", "STR_AKIMBO_OPTIONS"));
 }

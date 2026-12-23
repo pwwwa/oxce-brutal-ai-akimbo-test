@@ -141,6 +141,7 @@ en-US:
   STR_MORALE_ATTACK_SUCCESS_NOTIFY_DESC: "Notify player about morale attack success.{NEWLINE}{ALT}0>{ALT} No notify (Vanilla); {ALT}1>{ALT} Flash message; {ALT}2>{ALT} Info Box."
   
   #Akimbo options
+  STR_AKIMBO_OPTIONS: "Akimbo Options"
   STR_AKIMBO_SHOT: "Akimbo Shots"
   STR_SHOT_TYPE_AKIMBO: "Akimbo"
   STR_RESERVE_TIME_UNITS_FOR_AKIMBO_SHOT: "Reserve TUs for Akimbo Shots"
@@ -199,7 +200,7 @@ en-US:
   STR_SUB_BATTLE_SCALE: "Decrease Battlescape scaler"
 
   # Unit group control
-  STR_RT_DRAWN_GROUP_MOVE: "Drawn group moves"
-  STR_RT_DRAWN_GROUP_MOVE_DESC: "Hold the {ALT}Alt + click{ALT} and drag across the map to draw tiles: one unit moves to each drawn tile and any extra units take tiles near them."
-  STR_RT_GROUP_BUTTONS: "Enable group buttons"
-  STR_RT_GROUP_BUTTONS_DESC: "Shows a button for each control group, and one (-) for non groupped units. Dot markers shows unit state. Click a button to select the group." 
+  STR_RT_DRAWN_GROUP_MOVE: "Group movement assigning"
+  STR_RT_DRAWN_GROUP_MOVE_DESC: "Hold the {ALT}Alt + click{ALT} and drag across the map to assign tiles: one unit moves to each drawn tile and any extra units take tiles near them."
+  STR_RT_GROUP_BUTTONS: "Enable unit group buttons"
+  STR_RT_GROUP_BUTTONS_DESC: "Show a button for each control group, and one (-) for non grouped units. Dot markers shows unit state. Click a button to select the group." 

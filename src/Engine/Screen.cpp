@@ -638,7 +638,7 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 				Options::useOpenGLShader = "";
 			}
 		}
-
+		// Composed surface handling (Map zooming feature for OGL)
 		glMapOutput.init(_baseWidth, _baseHeight);
 		_glMapWidth = _baseWidth;
 		_glMapHeight = _baseHeight;
