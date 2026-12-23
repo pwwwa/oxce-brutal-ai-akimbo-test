@@ -232,6 +232,7 @@ Surface *SurfaceSet::addFrame(int i)
 		_frames.resize(i + 1);
 	}
 	_frames[i] = Surface(_width, _height);
+	_frames[i].setAlpha(_alpha);
 	return &_frames[i];
 }
 
@@ -300,5 +301,16 @@ void SurfaceSet::setPalette(const SDL_Color *colors, int firstcolor, int ncolors
 			_frames[i].setPalette(colors, firstcolor, ncolors);
 	}
 }
-
+// Set alpha blending factor
+void SurfaceSet::setAlpha(int alpha)
+{
+	_alpha = alpha;
+	for (auto& frame : _frames)
+	{
+		if (frame)
+		{
+			frame.setAlpha(alpha);
+		}
+	}
+}
 }

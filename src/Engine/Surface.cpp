@@ -29,6 +29,8 @@
 #include "Logger.h"
 #include "SDL2Helpers.h"
 #include "FileMap.h"
+#include <map>
+#include <climits>
 #ifdef _WIN32
 #include <malloc.h>
 #endif
@@ -99,6 +101,70 @@ inline void FixTransparent(const Surface::UniqueSurfacePtr& dest, int currentTra
 			ShaderMove<Uint8>(dest.get())
 		);
 	}
+}
+
+/**
+ * Builds and caches a 256x256 palette lookup table for alpha-blending source
+ * colors onto destination colors at a given opacity, preserving OpenGL transparency
+ * marker index 253.
+ * @param pal Pointer to the 256-color SDL palette.
+ * @param alpha Opacity percentage (1-99) of the source color.
+ * @return Reference to the cached 65536-byte color blend lookup table.
+ */
+const std::vector<Uint8>& GetAlphaTable(const SDL_Color* pal, int alpha)
+{
+	struct Key
+	{
+		int alpha;
+		Uint32 hash;
+		bool operator<(const Key& o) const { return alpha != o.alpha ? alpha < o.alpha : hash < o.hash; }
+	};
+	Uint32 h = 2166136261u;
+	for (int i = 0; i < 256; ++i)
+	{
+		h = (h ^ pal[i].r) * 16777619u;
+		h = (h ^ pal[i].g) * 16777619u;
+		h = (h ^ pal[i].b) * 16777619u;
+	}
+	static std::map<Key, std::vector<Uint8> > cache;
+	Key key{alpha, h};
+	auto it = cache.find(key);
+	if (it != cache.end())
+	{
+		return it->second;
+	}
+
+	std::vector<Uint8>& table = cache[key];
+	table.resize(256 * 256, 0);
+	const int invAlpha = 100 - alpha;
+
+	for (int a = 0; a < 256; ++a)
+	{
+		for (int b = 0; b < 256; ++b)
+		{
+			const int r = (pal[a].r * alpha + pal[b].r * invAlpha) / 100;
+			const int g = (pal[a].g * alpha + pal[b].g * invAlpha) / 100;
+			const int bl = (pal[a].b * alpha + pal[b].b * invAlpha) / 100;
+			int best = 1;
+			int bestDiff = INT_MAX;
+			for (int c = 1; c < 256; ++c)
+			{
+				if (c == 253)
+					continue; // Do not touch 253 marker transparency for OpenGL zoom Map feature
+				const int dr = r - pal[c].r;
+				const int dg = g - pal[c].g;
+				const int db = bl - pal[c].b;
+				const int diff = dr * dr + dg * dg + db * db;
+				if (diff < bestDiff)
+				{
+					bestDiff = diff;
+					best = c;
+				}
+			}
+			table[a * 256 + b] = (Uint8)best;
+		}
+	}
+	return table;
 }
 
 } //namespace
@@ -276,6 +342,7 @@ Surface::Surface(const Surface& other) : Surface{ }
 	_visible = other._visible;
 	_hidden = other._hidden;
 	_redraw = other._redraw;
+	_alpha = other._alpha;
 }
 
 /**
@@ -946,9 +1013,49 @@ void Surface::blitRaw(SurfaceRaw<Uint8> destSurf, SurfaceRaw<const Uint8> srcSur
 	if (half)
 	{
 		GraphSubset g = src.getDomain();
-		g.beg_x = g.end_x/2;
+		g.beg_x = g.end_x / 2;
 		src.setDomain(g);
 	}
+
+	const int alpha = srcSurf.getAlpha();
+	const SDL_Color* pal = destSurf.getPalette() ? destSurf.getPalette() : srcSurf.getPalette();
+	if (alpha > 0 && alpha < 100 && pal)
+	{	// pWWWa: alpha (opacity) 
+		const Uint8* table = GetAlphaTable(pal, alpha).data();
+		if (newBaseColor)
+		{
+			const Uint8 base = static_cast<Uint8>((newBaseColor - 1) << 4);
+			const int sClamp = std::max(0, std::min(15, shade));
+			ShaderDrawFunc(
+				[table, base, sClamp](Uint8& d, Uint8 s)
+				{
+					if (s != 0 && d != 253)
+					{
+						const Uint8 shaded = base + std::min(15, (s & 0x0F) + sClamp);
+						d = table[shaded * 256 + d];
+					}
+				},
+				ShaderSurface(destSurf),
+				src);
+		}
+		else
+		{
+			const int sClamp = std::max(0, std::min(15, shade));
+			ShaderDrawFunc(
+				[table, sClamp](Uint8& d, Uint8 s)
+				{
+					if (s != 0 && d != 253)
+					{
+						const Uint8 shaded = (s & 0xF0) | std::min(15, (s & 0x0F) + sClamp);
+						d = table[shaded * 256 + d];
+					}
+				},
+				ShaderSurface(destSurf),
+				src);
+		}
+		return;
+	}
+
 	if (newBaseColor)
 	{
 		--newBaseColor;

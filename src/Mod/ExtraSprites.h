@@ -41,9 +41,11 @@ private:
 	bool _singleImage;
 	int _subX, _subY;
 	bool _loaded;
+	int _alpha;
 
 	Surface *getFrame(SurfaceSet *set, int index) const;
 public:
+	int getAlpha() const { return _alpha; };
 	/// Creates a blank external sprite set.
 	ExtraSprites();
 	/// Cleans up the external sprite set.

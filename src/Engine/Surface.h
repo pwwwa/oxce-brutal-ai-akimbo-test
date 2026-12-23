@@ -88,6 +88,7 @@ protected:
 	Uint8 _visible: 1;
 	Uint8 _hidden: 1;
 	Uint8 _redraw: 1;
+	Uint8 _alpha= 0;
 
 	/// Copies raw pixels.
 	template <typename T>
@@ -95,6 +96,11 @@ protected:
 	/// Resizes the surface.
 	void resize(int width, int height);
 public:
+	// Set alpha blending factor for surface (0 - 99)
+	void setAlpha(int alpha) { _alpha = static_cast<Uint8>(std::max(0, std::min(99, alpha))); }
+	// Get alpha blending factor for surface
+	int getAlpha() const { return _alpha; }
+
 	/// Default empty surface.
 	Surface();
 	/// Creates a new surface with the specified size and position.
@@ -339,6 +345,8 @@ class SurfaceRaw
 {
 	Pixel* _buffer;
 	Uint16 _width, _height, _pitch;
+	Uint8 _alpha = 0;
+	const SDL_Color* _palette = nullptr;
 
 public:
 	/// Default constructor
@@ -374,6 +382,8 @@ public:
 		if (surf)
 		{
 			*this = SurfaceRaw{ surf->getBuffer(), surf->getWidth(), surf->getHeight(), surf->getPitch() };
+			_alpha = static_cast<Uint8>(surf->getAlpha());
+			_palette = surf->getPalette();
 		}
 	}
 
@@ -384,26 +394,36 @@ public:
 		if (surf)
 		{
 			*this = SurfaceRaw{ surf->getBuffer(), surf->getWidth(), surf->getHeight(), surf->getPitch() };
+			_alpha = static_cast<Uint8>(surf->getAlpha());
+			_palette = surf->getPalette();
 		}
 	}
 
 	/// Constructor, SFINAE enable it only for `Uint8`
-	template<typename = std::enable_if<std::is_same<Uint8, Pixel>::value, void>>
-	SurfaceRaw(SDL_Surface* surf) : SurfaceRaw{ }
+	template <typename = std::enable_if<std::is_same<Uint8, Pixel>::value, void> >
+	SurfaceRaw(SDL_Surface* surf) : SurfaceRaw{}
 	{
 		if (surf)
 		{
-			*this = SurfaceRaw{ (Pixel*)surf->pixels, surf->w, surf->h, surf->pitch };
+			*this = SurfaceRaw{(Pixel*)surf->pixels, surf->w, surf->h, surf->pitch};
+			if (surf->format && surf->format->palette)
+			{
+				_palette = surf->format->palette->colors;
+			}
 		}
 	}
 
 	/// Constructor, SFINAE enable it only for `const Uint8`
-	template<typename = std::enable_if<std::is_same<const Uint8, Pixel>::value, void>>
-	SurfaceRaw(const SDL_Surface* surf) : SurfaceRaw{ }
+	template <typename = std::enable_if<std::is_same<const Uint8, Pixel>::value, void> >
+	SurfaceRaw(const SDL_Surface* surf) : SurfaceRaw{}
 	{
 		if (surf)
 		{
-			*this = SurfaceRaw{ (Pixel*)surf->pixels, surf->w, surf->h, surf->pitch };
+			*this = SurfaceRaw{(Pixel*)surf->pixels, surf->w, surf->h, surf->pitch};
+			if (surf->format && surf->format->palette)
+			{
+				_palette = surf->format->palette->colors;
+			}
 		}
 	}
 
@@ -467,6 +487,10 @@ public:
 	{
 		return _buffer;
 	}
+	// Get Alpha blending factor
+	int getAlpha() const { return _alpha; }
+
+	const SDL_Color* getPalette() const { return _palette; }
 };
 
 /**

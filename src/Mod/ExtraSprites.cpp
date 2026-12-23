@@ -33,7 +33,7 @@ namespace OpenXcom
 /**
  * Creates a blank set of extra sprite data.
  */
-ExtraSprites::ExtraSprites() : _current(0), _width(320), _height(200), _singleImage(false), _subX(0), _subY(0), _loaded(false)
+ExtraSprites::ExtraSprites() : _current(0), _width(320), _height(200), _singleImage(false), _subX(0), _subY(0), _loaded(false), _alpha(0)
 {
 }
 
@@ -76,6 +76,7 @@ void ExtraSprites::load(const YAML::YamlNodeReader& reader, const ModData* curre
 	reader.tryRead("singleImage", _singleImage);
 	reader.tryRead("subX", _subX);
 	reader.tryRead("subY", _subY);
+	reader.tryRead("opacity", _alpha);
 	_current = current;
 }
 
@@ -190,6 +191,11 @@ Surface *ExtraSprites::loadSurface(Surface *surface)
 	}
 	surface = new Surface(_width, _height);
 	surface->loadImage(_sprites.begin()->second);
+	if (_alpha > 0)
+	{
+		surface->setAlpha(_alpha);
+	}
+
 	return surface;
 }
 
@@ -224,6 +230,14 @@ SurfaceSet *ExtraSprites::loadSurfaceSet(SurfaceSet *set)
 		}
 	}
 
+	auto applyFrameAlpha = [&](Surface* frame)
+	{
+		if (frame)
+		{
+			frame->setAlpha(_alpha);
+		}
+	};
+
 	for (const auto& pair : _sprites)
 	{
 		int startFrame = pair.first;
@@ -241,7 +255,9 @@ SurfaceSet *ExtraSprites::loadSurfaceSet(SurfaceSet *set)
 					continue;
 				try
 				{
-					getFrame(set, offset)->loadImage(fileName + name);
+					Surface* frame = getFrame(set, offset); // getFrame(set, offset)->loadImage(fileName + name);
+					frame->loadImage(fileName + name);
+					applyFrameAlpha(frame);
 					offset++;
 				}
 				catch (Exception &e)
@@ -254,7 +270,9 @@ SurfaceSet *ExtraSprites::loadSurfaceSet(SurfaceSet *set)
 		{
 			if (!subdivision)
 			{
-				getFrame(set, startFrame)->loadImage(fileName);
+				Surface* frame = getFrame(set, startFrame); //getFrame(set, startFrame)->loadImage(fileName);
+				frame->loadImage(fileName);
+				applyFrameAlpha(frame);
 			}
 			else
 			{
@@ -273,6 +291,7 @@ SurfaceSet *ExtraSprites::loadSurfaceSet(SurfaceSet *set)
 						Surface* frame = getFrame(set, offset);
 						// for some reason regular blit() doesn't work here how i want it, so i use this function instead.
 						temp.blitNShade(frame, 0 - (x * _subX), 0 - (y * _subY), 0);
+						applyFrameAlpha(frame);
 						++offset;
 					}
 				}
