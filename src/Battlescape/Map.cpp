@@ -3358,6 +3358,8 @@ void Map::setViewResolution(int viewW, int viewH, bool reset)
 	{
 		_zoomSurface = new Surface(_viewWidth, _viewHeight);
 		_zoomSurface->setPalette(getPalette());
+		SDL_Color marker = {1, 0, 1, 0};
+		SDL_SetColors(_zoomSurface->getSurface(), &marker, 253, 1);
 		if (_game && _game->getScreen())
 		{
 			_game->getScreen()->setMapSurface(_zoomSurface->getSurface());

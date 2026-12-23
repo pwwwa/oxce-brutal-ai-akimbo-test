@@ -1264,6 +1264,8 @@ void BattlescapeState::mapClick(Action *action)
 	}
 
 	// don't handle mouseclicks over the buttons (it overlaps with map surface)
+	if (_mouseOverIcons || rtMouseOverHud(action))
+		return;
 
 	if (_rtIgnoreNextClick && action->getDetails()->button.button == SDL_BUTTON_LEFT)
 	{
@@ -2491,7 +2493,6 @@ void BattlescapeState::updateSoldierInfo(bool checkFOV)
 	}
 
 	// go through all units visible to the selected soldier (or other unit, e.g. mind-controlled enemy)
-
 	int j = 0;
 
 	if (Options::altSpottedUnits)
@@ -3444,7 +3445,7 @@ inline void BattlescapeState::handle(Action *action)
 					mapScale = Options::battlescapeScale;
 				}
 
-				int& activeScale = ctrlPressed ? Options::battlescapeScale : mapScale;
+				int &activeScale = ctrlPressed ? Options::battlescapeScale : mapScale;
 
 				if (!isBusy() && ((key == Options::keyAddBattleScale && activeScale <= 10 && activeScale != 0) ||
 								  (key == Options::keySubBattleScale && activeScale >= 0 && activeScale != 5)))
@@ -3489,13 +3490,13 @@ inline void BattlescapeState::handle(Action *action)
 						switch (mapScale)
 						{
 						case SCALE_SCREEN_DIV_10: divisor = 10;	break;
-						case SCALE_SCREEN_DIV_8: divisor = 8; break;
-						case SCALE_SCREEN_DIV_6: divisor = 6; break;
-						case SCALE_SCREEN_DIV_5: divisor = 5; break;
-						case SCALE_SCREEN_DIV_4: divisor = 4; break;
-						case SCALE_SCREEN_DIV_3: divisor = 3; break;
-						case SCALE_SCREEN_DIV_2: divisor = 2; break;
-						case SCALE_SCREEN: divisor = 1;	break;
+						case SCALE_SCREEN_DIV_8:  divisor = 8;  break;
+						case SCALE_SCREEN_DIV_6:  divisor = 6;  break;
+						case SCALE_SCREEN_DIV_5:  divisor = 5;  break;
+						case SCALE_SCREEN_DIV_4:  divisor = 4;  break;
+						case SCALE_SCREEN_DIV_3:  divisor = 3;  break;
+						case SCALE_SCREEN_DIV_2:  divisor = 2;  break;
+						case SCALE_SCREEN:		  divisor = 1;  break;
 						case SCALE_ORIGINAL:
 							targetW = Screen::ORIGINAL_WIDTH;
 							targetH = Screen::ORIGINAL_HEIGHT;
@@ -3536,56 +3537,6 @@ inline void BattlescapeState::handle(Action *action)
 						bs->toggleTouchButtons(false, true); // Try to reactivate the touch buttons
 					}
 				}
-				/** /
-				if (!isBusy() && ( (key == Options::keyAddBattleScale && Options::battlescapeScale <= 10 && Options::battlescapeScale != 0) || 
-								   (key == Options::keySubBattleScale && Options::battlescapeScale >=  0 && Options::battlescapeScale != 5) ) )
-				{
-					if (key == Options::keyAddBattleScale)
-					{
-						switch (Options::battlescapeScale)
-						{ // Remap scaler switching order for smoother upscale sequence and avoid extra scalers
-							case 10: Options::battlescapeScale = 0;  break; // 10x         -> Original pWWWa: yeah, weird, but let allow to switch it for 4k+ display players
-							case 0:  Options::battlescapeScale = 10; break; // Original    -> 10x
-							case 1:  Options::battlescapeScale = 9;  break; // Scale_1.5x ->  8x
-							case 2:  Options::battlescapeScale = 8;  break; // Scale_2x	   -> 6x
-							case 3:  Options::battlescapeScale = 6;  break;
-							case 4:  Options::battlescapeScale = 3;  break;
-							case 5:  Options::battlescapeScale = 4;  break;
-							default: ++Options::battlescapeScale;
-						}
-					}
-
-					if (key == Options::keySubBattleScale)
-					{
-						switch (Options::battlescapeScale)
-						{ // Rearrange scaler switching order for smoother downscale sequence and avoid extra scalers
-							case 0: Options::battlescapeScale = 10; break;  // Original  -> 8x
-							case 1: Options::battlescapeScale = 9;  break;  // Scale_1.5 -> 6x
-							case 2: Options::battlescapeScale = 8;  break;  // Scale_2x  -> 5x
-							case 6: Options::battlescapeScale = 3;  break;
-							case 3: Options::battlescapeScale = 4;  break;
-							case 4: Options::battlescapeScale = 5;  break;
-							default: --Options::battlescapeScale;
-						}
-					}
-
-					int dX = 0, dY = 0;
-					resize(dX, dY);
-					Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, true);
-					Options::save();
-					Options::updateOptions();
-					_game->getScreen()->resetDisplay(false);
-
-					if (ctrlPressed)
-					{	// pWWWa: restart BSS with pressed CTRL if something went wrong (borrowed & adjusted)
-						_game->popState(); // clear current state (no memory leak)
-						BattlescapeState *bs = new BattlescapeState;
-						_game->pushState(bs);
-						_game->getSavedGame()->getSavedBattle()->setBattleState(bs);
-						bs->toggleTouchButtons(false, true);// Try to reactivate the touch buttons
-					}
-				}
-				/**/
 
 				// numpad controls
 				switch (Options::oxceNumpadMove)
