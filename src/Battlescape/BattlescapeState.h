@@ -65,19 +65,11 @@ private:
 	static const int SPECIAL_BUTTONS_MAX = 3;
 	int _posSpecialActions[SPECIAL_BUTTONS_MAX];
 
-	/** /
-	static const int VISIBLE_MAX = 10;
-	std::string _txtVisibleUnitTooltip[VISIBLE_MAX+2];
-	InteractiveSurface *_btnVisibleUnit[VISIBLE_MAX];
-	NumberText *_numVisibleUnit[VISIBLE_MAX];
-	BattleUnit *_visibleUnit[VISIBLE_MAX];
-	/**/
-	int _visibleMax = 10;
-	std::vector<std::string> _txtVisibleUnitTooltip {};
-	std::vector<InteractiveSurface*> _btnVisibleUnit {};
-	std::vector<NumberText*> _numVisibleUnit {};
-	std::vector<BattleUnit*> _visibleUnit {};
-	/**/
+	int _visibleMax = 10;								// static const int VISIBLE_MAX = 10;
+	std::vector<std::string> _txtVisibleUnitTooltip {};	// std::string _txtVisibleUnitTooltip[VISIBLE_MAX+2];
+	std::vector<InteractiveSurface*> _btnVisibleUnit {};// InteractiveSurface *_btnVisibleUnit[VISIBLE_MAX];
+	std::vector<NumberText*> _numVisibleUnit {};		// NumberText *_numVisibleUnit[VISIBLE_MAX];
+	std::vector<BattleUnit*> _visibleUnit {};			// BattleUnit *_visibleUnit[VISIBLE_MAX];
 
 	WarningMessage *_warning;
 	Text *_txtName;
@@ -109,6 +101,7 @@ private:
 	int _autosave;
 	int _numberOfDirectlyVisibleUnits, _numberOfEnemiesTotal, _numberOfEnemiesTotalPlusWounded;
 	Uint8 _indicatorTextColor, _indicatorGreen, _indicatorBlue, _indicatorPurple;
+	int _mapScale {};
 
 	bool _rtLeftDown = false;
 	bool _rtIgnoreNextClick = false;

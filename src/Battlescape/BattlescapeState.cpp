@@ -105,7 +105,7 @@ BattlescapeState::BattlescapeState() :
 	_xBeforeMouseScrolling(0), _yBeforeMouseScrolling(0),
 	_totalMouseMoveX(0), _totalMouseMoveY(0), _mouseMovedOverThreshold(0), _mouseOverIcons(false),
 	_autosave(0),
-	_numberOfDirectlyVisibleUnits(0), _numberOfEnemiesTotal(0), _numberOfEnemiesTotalPlusWounded(0)
+	_numberOfDirectlyVisibleUnits(0), _numberOfEnemiesTotal(0), _numberOfEnemiesTotalPlusWounded(0), _mapScale(Options::battlescapeScale)
 {
 	_save = _game->getSavedGame()->getSavedBattle();
 
@@ -3436,16 +3436,8 @@ inline void BattlescapeState::handle(Action *action)
 				/************************************\
 				* BATTLESCAPE SCALE SWITCHER HOTKEYS *
 				\************************************/
-				static int mapScale = Options::battlescapeScale;
-				static int lastBaseScale = Options::battlescapeScale;
 
-				if (lastBaseScale != Options::battlescapeScale)
-				{
-					lastBaseScale = Options::battlescapeScale;
-					mapScale = Options::battlescapeScale;
-				}
-
-				int &activeScale = ctrlPressed ? Options::battlescapeScale : mapScale;
+				int& activeScale = ctrlPressed ? Options::battlescapeScale : _mapScale;
 
 				if (!isBusy() && ((key == Options::keyAddBattleScale && activeScale <= 10 && activeScale != 0) ||
 								  (key == Options::keySubBattleScale && activeScale >= 0 && activeScale != 5)))
@@ -3487,7 +3479,7 @@ inline void BattlescapeState::handle(Action *action)
 						int targetW = Options::baseXResolution;
 						int targetH = Options::baseYResolution;
 
-						switch (mapScale)
+						switch (_mapScale)
 						{
 						case SCALE_SCREEN_DIV_10: divisor = 10;	break;
 						case SCALE_SCREEN_DIV_8:  divisor = 8;  break;
@@ -3510,7 +3502,7 @@ inline void BattlescapeState::handle(Action *action)
 							targetH = Screen::ORIGINAL_HEIGHT * 2;
 							break;
 						}
-						if (mapScale > SCALE_2X)
+						if (_mapScale > SCALE_2X)
 						{
 							targetW = std::max(Screen::ORIGINAL_WIDTH, Options::displayWidth / divisor);
 							targetH = std::max(Screen::ORIGINAL_HEIGHT, (int)(Options::displayHeight / pixelRatioY / divisor));
@@ -3520,8 +3512,7 @@ inline void BattlescapeState::handle(Action *action)
 					else
 					{
 						// pWWWa: full rescale with BSS reset for cleaning any glitches
-						mapScale = Options::battlescapeScale;
-						lastBaseScale = Options::battlescapeScale;
+						_mapScale = Options::battlescapeScale;
 
 						int dX = 0, dY = 0;
 						resize(dX, dY);

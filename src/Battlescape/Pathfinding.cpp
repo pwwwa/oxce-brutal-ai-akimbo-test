@@ -360,7 +360,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 			bool knowsOfOverlapping = false;
 			if (overlaping)
 			{
-				const BattlescapeGame* game = _save->getBattleGame();
+				const BattlescapeGame* game = _save->getBattleState() ? _save->getBattleGame() : nullptr;
 				const bool makingWay = (unit->getFaction() == overlaping->getFaction() && game && game->rtIsMakingWay(overlaping));
 				if (!makingWay)
 				{
@@ -916,7 +916,7 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 
 			if (unit && unit->getFaction() == u->getFaction())
 			{
-				const BattlescapeGame* game = _save->getBattleGame();
+				const BattlescapeGame* game = _save->getBattleState() ? _save->getBattleGame() : nullptr;
 				if (game && game->rtIsMakingWay(u))
 					return false;
 			}

@@ -3501,7 +3501,7 @@ void Map::disableObstacles(void)
  */
 int Map::rtSelectionMarker(const BattleUnit* unit) const
 {
-	const BattlescapeGame* game = _save->getBattleGame();
+	const BattlescapeGame* game = _save->getBattleState() ? _save->getBattleGame() : nullptr;
 	if (unit == _save->getSelectedUnit())
 	{
 		const int group = unit->getRtGroup();
