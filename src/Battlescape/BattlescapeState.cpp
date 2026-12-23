@@ -1097,6 +1097,23 @@ void BattlescapeState::mapOver(Action *action)
 void BattlescapeState::mapPress(Action *action)
 {
 	// don't handle mouseclicks over the buttons (it overlaps with map surface)
+	if (_mouseOverIcons || rtMouseOverHud(action)) return;
+
+	if (Options::rtDrawnGroupMove && !_isMouseScrolling && !_battleGame->isBusy() && !_battleGame->getCurrentAction()->targeting && _battleGame->tbGetGroup().size() > 1 && _game->isLeftClick(action, true) && _game->isAltPressed(true))
+	{
+		_rtLineDown = true;
+		_rtLineAttack = false;
+		_rtLineTiles.clear();
+		rtAddLineTile((int)action->getAbsoluteXMouse(), (int)action->getAbsoluteYMouse());
+		return;
+	}
+
+	if (action->getDetails()->button.button == SDL_BUTTON_LEFT && !_isMouseScrolling && !_battleGame->getCurrentAction()->targeting)
+	{
+		_rtLeftDown = true;
+		_rtDragStartX = (int)action->getAbsoluteXMouse();
+		_rtDragStartY = (int)action->getAbsoluteYMouse();
+	}
 
 	if (action->getDetails()->button.button == Options::battleDragScrollButton)
 	{
