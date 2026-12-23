@@ -60,8 +60,21 @@ struct UnitWalkingOffset
 class Map : public InteractiveSurface
 {
   private:
-	std::vector<Uint8> _shadeTileMap {}; // pWWWa: unit shadecasting tile map "array"
-	std::vector<Uint8> _flashTileMap {}; // pWWWa: explosion & projectile flash tilemap "array"
+	std::vector<Uint8> _flashTileMap{}; // pWWWa: explosion & projectile flash tilemap "array"
+
+	struct FloaterShadow
+	{
+		const BattleUnit* caster;
+		Position shadowVoxel; // Smooth ellipse для плавного эллипса на полу
+		Position casterTile;  // Unit shadow caster tile тайл летуна (для быстрой проверки юнитов)
+		int groundTileZ;      // Shade z-level
+		int shadeBoost;
+		int radiusVoxels;
+	};
+
+	std::vector<FloaterShadow> _floaterShadows;
+	/// Renders elliptical unit shadows onto the specified tile surface.
+	void drawTileShadow(Surface* surface, const Tile* tile, const Position& mapPosition, const Position& screenPosition);
 	bool _thisTileVisible;
 	static const int SCROLL_INTERVAL = 15;
 	static const int FADE_INTERVAL = 23;
@@ -100,7 +113,9 @@ class Map : public InteractiveSurface
 	std::vector<Projectile*> _strays {};
 	Uint32 _strayTick = 0;
 	Uint32 _explosionTick = 0;
+	/// Updates off-map stray projectiles flying in the background.
 	void moveStrays();
+	/// Animate explosions animation(transfered from ExplosionBState::think())
 	void animateExplosions();
 	std::list<Explosion *> _explosions;
 	std::vector<std::vector<Particle>> _vaporParticlesInit;

@@ -363,7 +363,7 @@ void Map::init()
 		_projectileSet = _game->getMod()->getSurfaceSet("UnderwaterProjectiles");
 	}
 
-	_shadeTileMap.assign(_save->getMapSizeXYZ(), 0);
+	//_shadeTileMap.assign(_save->getMapSizeXYZ(), 0);
 	_flashTileMap.assign(_save->getMapSizeXYZ(), 0);
 
 	if (Mod::DESYNC_TILE_ANIMATION)
@@ -547,6 +547,7 @@ void Map::refreshAIProgress(int progress)
 void Map::setPalette(const SDL_Color *colors, int firstcolor, int ncolors)
 {
 	Surface::setPalette(colors, firstcolor, ncolors);
+
 	for (auto* mds : *_save->getMapDataSets())
 	{
 		mds->getSurfaceset()->setPalette(colors, firstcolor, ncolors);
@@ -555,6 +556,7 @@ void Map::setPalette(const SDL_Color *colors, int firstcolor, int ncolors)
 	refreshHiddenMovementBackground();
 	_message->initText(_game->getMod()->getFont("FONT_BIG"), _game->getMod()->getFont("FONT_SMALL"), _game->getLanguage());
 	_message->setText(_game->getLanguage()->getString("STR_HIDDEN_MOVEMENT"), _game->getLanguage()->getString("STR_THINKING"));
+
 	if (_zoomSurface)
 	{
 		_zoomSurface->setPalette(colors, firstcolor, ncolors);
@@ -910,13 +912,21 @@ void Map::drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Posit
 	\***************************************************/
 	if (Options::floatUnitBobNShade)
 	{
-		if (Options::floatUnitBobNShade > 1)
+		if (Options::floatUnitBobNShade > 1 && !_floaterShadows.empty())
 		{
-			int castShade = _shadeTileMap[_save->getTileIndex(unitTile->getPosition())];
-
-			if (castShade)
+			const Position pos = unitTile->getPosition();
+			for (const auto& sh : _floaterShadows)
 			{
-				shade = std::min(15, shade + castShade);
+				if (sh.caster != bu && pos.z >= sh.groundTileZ && pos.z < sh.casterTile.z)
+				{
+					const int size = sh.caster->getArmor()->getSize();
+					if (pos.x >= sh.casterTile.x && pos.x < sh.casterTile.x + size &&
+						pos.y >= sh.casterTile.y && pos.y < sh.casterTile.y + size)
+					{
+						shade = std::min(15, shade + sh.shadeBoost);
+						break;
+					}
+				}
 			}
 		}
 
@@ -966,57 +976,46 @@ void Map::drawTerrain(Surface *surface)
 	/*************************************\  
 	* pWWWa: FLOATING UNITS SHADOW CASTING * 
 	\*************************************/
+	_floaterShadows.clear();
 	if (Options::floatUnitBobNShade > 1)
 	{
-		bool isRefreshed = false;
-
-		for (const BattleUnit* flyUnit : *_save->getUnits())
+		for (const BattleUnit* unit : *_save->getUnits())
 		{
-			if (flyUnit && !flyUnit->isOut() && (flyUnit->getVisible() || _save->getDebugMode()) && flyUnit->isFloating())
+			if (!unit || unit->isOut() || !(unit->getVisible() || _save->getDebugMode()))
 			{
-				if (!isRefreshed)
-				{
-					std::fill(_shadeTileMap.begin(), _shadeTileMap.end(), 0);
-					isRefreshed = true;
-				}
-
-				const int size = flyUnit->getArmor()->getSize();
-
-				for (int x = 0; x < size; ++x)
-				{
-					for (int y = 0; y < size; ++y)
-					{
-						const int currentX = flyUnit->getPosition().x + x;
-						const int currentY = flyUnit->getPosition().y + y;
-						const int underZ = flyUnit->getPosition().z - 1;
-
-						for (int z = underZ; z >= 0; --z)
-						{
-							const Position pos = Position(currentX, currentY, z);
-							const Tile* checkTile = _save->getTile(pos);
-
-							if (checkTile)
-							{
-								if ( checkTile->getMapData(O_FLOOR) && !checkTile->getMapData(O_FLOOR)->isNoFloor() ||
-									 checkTile->getMapData(O_OBJECT) ||
-									 checkTile->getOverlappingUnit(_save) && checkTile->getOverlappingUnit(_save) != flyUnit )
-								{
-									int shadePower = (underZ - z == 1) ? 2 : 1;
-
-									if (Options::floatUnitBobNShade == 4 && flyUnit->getArmor()->canFloatBob())
-										shadePower = getArrowBobForFrame((_animFrame + flyUnit->getId()) * (flyUnit->isSmallUnit() ? 0.5 : 0.45)) + 1;
-
-									const int tileIndex = _save->getTileIndex(pos);
-
-									if (_shadeTileMap[tileIndex] < shadePower)
-										_shadeTileMap[tileIndex] = shadePower;
-									break;
-								}
-							}
-						}
-					}
-				}
+				continue;
 			}
+			const int size = unit->getArmor()->getSize();
+			Position centerVoxel = unit->getPosition().toVoxel() + Position(8 * size, 8 * size, unit->getFloatHeight());
+			// Smoother shade following to the moveing unit
+			if (unit->getStatus() == STATUS_WALKING || unit->getStatus() == STATUS_FLYING)
+			{
+				const int phase = unit->getWalkingPhase() + unit->getDiagonalWalkingPhase();
+				const int endphase = 8 + 8 * (unit->getDirection() % 2);
+				const Position destVoxel = unit->getDestination().toVoxel() + Position(8 * size, 8 * size, unit->getFloatHeight());
+				centerVoxel.x = Interpolate(centerVoxel.x, destVoxel.x, phase, endphase);
+				centerVoxel.y = Interpolate(centerVoxel.y, destVoxel.y, phase, endphase);
+			}
+			// Start ray casting at 8  voxels higher then unit for catching obstacle at floor and stairs
+			const int groundZ = _save->getTileEngine()->castedShade(centerVoxel + Position(0, 0, 8), const_cast<BattleUnit*>(unit));
+			const int diffZ = std::max(0, centerVoxel.z - groundZ);
+			/** /
+			int radius = (diffZ <= 24)
+							 ? (9 * size + diffZ / 12)
+							 : std::max(4 * size, 7 * size - (diffZ - 24) / 24);
+			/**/
+			int radius = (diffZ <= 24)
+					   ? (10 * size - diffZ / 10)
+					   : std::max(6 * size, 10 * size - (diffZ - 10) / 10);
+
+			int shadeBoost = (diffZ <= 24) ? 2 : 1;
+			if (Options::floatUnitBobNShade == 4 && unit->isFloating() && unit->getArmor()->canFloatBob())
+			{
+				const int bob = getArrowBobForFrame((_animFrame + unit->getId()) * (unit->isSmallUnit() ? 0.5 : 0.45));
+				radius = std::max(6 * size, radius + (bob + 1));
+				shadeBoost = bob + 1; // std::max(1, shadeBoost + (bob - 1));
+			}
+			_floaterShadows.push_back({unit, Position(centerVoxel.x, centerVoxel.y, groundZ), unit->getPosition(), groundZ / Position::TileZ, shadeBoost, radius});
 		}
 	}
 	
@@ -1025,7 +1024,7 @@ void Map::drawTerrain(Surface *surface)
 	\*********************************************/
 	if (Options::dynamicFlash)
 	{
-		std::fill(_flashTileMap.begin(), _flashTileMap.end(), 0);
+		std::memset(_flashTileMap.data(), 0, _flashTileMap.size()); // std::fill(_flashTileMap.begin(), _flashTileMap.end(), 0);
 		auto handleLight = [&](int radius, Position pos)
 		{
 			if (_save->getGlobalShade() < 3)
@@ -1095,25 +1094,6 @@ void Map::drawTerrain(Surface *surface)
 		if (!tile->isDiscovered(tp))
 		{
 			return;
-		}
-
-		if (Options::floatUnitBobNShade > 1)
-		{	// "Shadow of the city" (c)
-			bool needShade = true;
-			switch (tp)
-			{
-				case O_FLOOR:
-				{	// big unit is too "fat" for passing shade to the floor
-					needShade = !(tile->getUnit() && tile->getUnit()->isBigUnit());
-					break; 
-				}
-				case O_WESTWALL: case O_NORTHWALL:
-				{	// let do not shade tall walls (TODO: compromise, perhaps, will adjust it for thin walls only)
-					needShade = !tile->getMapData(tp)->getLoftID(11);
-				}
-			}
-			if (needShade)
-				shadeValue = std::min(16, shadeValue + _shadeTileMap[_save->getTileIndex(mapPosition)]);
 		}
 		
 		if ((Options::dynamicFlash && _explosionInFOV) || (Options::dynamicFlash > 1 && _projectileInFOV))
@@ -1318,6 +1298,17 @@ void Map::drawTerrain(Surface *surface)
 					screenPosition.y > -_spriteHeight && screenPosition.y < surface->getHeight() + _spriteHeight )
 				{
 					bool isUnitMovingNearby = movingUnit && positionInRangeXY(movingUnitPosition, mapPosition, 2);
+					if (!isUnitMovingNearby && _save->getSide() == FACTION_PLAYER)
+					{
+						for (const BattleUnit* u : *_save->getUnits())
+						{
+							if (!u->isOut() && (u->getStatus() == STATUS_WALKING || u->getStatus() == STATUS_FLYING) && positionInRangeXY(u->getPosition(), mapPosition, 2))
+							{
+								isUnitMovingNearby = true;
+								break;
+							}
+						}
+					}
 
 
 					int oxceFOWshade = 0; // needs to be zero if FOW is off
@@ -1566,6 +1557,11 @@ void Map::drawTerrain(Surface *surface)
 						}
 					}
 
+					if (!_floaterShadows.empty())
+					{
+						drawTileShadow(surface, tile, mapPosition, screenPosition); // Alpha Factor
+					}
+
 					// check if we got bullet && it is in Field Of View
 					if ((!_projectiles.empty() || !_strays.empty()) && _projectileInFOV)
 					{
@@ -1693,7 +1689,8 @@ void Map::drawTerrain(Surface *surface)
 
 					unit = tile->getUnit();
 					// Draw soldier from this tile, below or above
-					drawUnit(unitSprite, tile, tile, screenPosition, topLayer, isUnitMovingNearby ? movingUnit : nullptr);
+					BattleUnit* tileMovingUnit = (unit && (unit->getStatus() == STATUS_WALKING || unit->getStatus() == STATUS_FLYING)) ? unit : movingUnit;
+					drawUnit(unitSprite, tile, tile, screenPosition, topLayer, isUnitMovingNearby ? tileMovingUnit : nullptr);
 
 					if (isUnitMovingNearby)
 					{
@@ -3581,6 +3578,141 @@ bool Map::getUnitScreenCenter(const BattleUnit* unit, int& x, int& y) const
 	y = screen.y + walk.ScreenOffset.y + _spriteHeight / 2 - unit->getHeight() / 2;
 	return true;
 }
+
+/**
+ * Renders elliptical shadows cast by floating and grounded units onto a tile's
+ * floor, stairs, or objects without double-darkening overlapping shadow regions.
+ * @param surface Target surface to draw onto.
+ * @param tile Pointer to the current tile being rendered.
+ * @param mapPosition Tile coordinates in map space.
+ * @param screenPosition Top-left screen coordinates of the tile.
+ */
+void Map::drawTileShadow(Surface* surface, const Tile* tile, const Position& mapPosition, const Position& screenPosition)
+{
+	if (_floaterShadows.empty() || !tile->isDiscovered(O_FLOOR))
+	{
+		return;
+	}
+
+	int tileSurfaceZ = mapPosition.z * Position::TileZ - tile->getTerrainLevel();
+	if (tile->getMapData(O_OBJECT))
+	{
+		const int objTopZ = _save->getTileEngine()->castedShade(
+			Position(mapPosition.x * Position::TileXY + 8, mapPosition.y * Position::TileXY + 8, mapPosition.z * Position::TileZ + Position::TileZ - 1),
+			nullptr);
+		if (objTopZ > tileSurfaceZ)
+		{
+			tileSurfaceZ = objTopZ;
+		}
+	}
+	else if (tile->hasNoFloor(_save))
+	{
+		return;
+	}
+
+	const int levelOffset = mapPosition.z * Position::TileZ - tileSurfaceZ;
+	const int tileCx = screenPosition.x + _spriteWidth / 2;
+	const int tileCy = screenPosition.y + _spriteHeight - _spriteWidth / 4 + levelOffset;
+	const int tileCenterVx = mapPosition.x * Position::TileXY + 8;
+	const int tileCenterVy = mapPosition.y * Position::TileXY + 8;
+
+	struct ActiveShadow
+	{
+		int sx, sy, rx, rxSq;
+	};
+	ActiveShadow active[16]{};
+	int activeCount = 0;
+
+	for (const auto& sh : _floaterShadows)
+	{
+		if (activeCount >= 16)
+			break;
+		const int casterVoxelZ = sh.casterTile.z * Position::TileZ + sh.caster->getFloatHeight();
+		if (tileSurfaceZ > casterVoxelZ + 4 || casterVoxelZ - tileSurfaceZ > 120)
+			continue;
+
+		const int maxRange = sh.radiusVoxels + 12;
+		if (std::abs(tileCenterVx - sh.shadowVoxel.x) > maxRange || std::abs(tileCenterVy - sh.shadowVoxel.y) > maxRange)
+			continue;
+
+		if (tileSurfaceZ < casterVoxelZ - 8)
+		{
+			const int hitZ = _save->getTileEngine()->castedShade(Position(tileCenterVx, tileCenterVy, casterVoxelZ - 4), nullptr);
+			if (std::abs(hitZ - tileSurfaceZ) > 8)
+				continue;
+		}
+
+		Position shScreen;
+		_camera->convertVoxelToScreen(Position(sh.shadowVoxel.x, sh.shadowVoxel.y, tileSurfaceZ), &shScreen);
+		const int rx = std::max(4, sh.radiusVoxels);
+		active[activeCount++] = {shScreen.x, shScreen.y + 4, rx, rx * rx};
+	}
+
+	if (activeCount == 0)
+		return;
+
+	const bool unevenSurface = (tile->getTerrainLevel() != 0 || tile->getMapData(O_OBJECT) != nullptr);
+	int gridZ[4][4];
+	if (unevenSurface)
+	{
+		const int baseVx = mapPosition.x * Position::TileXY;
+		const int baseVy = mapPosition.y * Position::TileXY;
+		const int traceTopZ = mapPosition.z * Position::TileZ + Position::TileZ - 1;
+		for (int gx = 0; gx < 4; ++gx)
+		{
+			for (int gy = 0; gy < 4; ++gy)
+			{
+				gridZ[gx][gy] = _save->getTileEngine()->castedShade(
+					Position(baseVx + gx * 4 + 2, baseVy + gy * 4 + 2, traceTopZ),
+					nullptr);
+			}
+		}
+	}
+
+	for (int dx = -15; dx <= 15; ++dx)
+	{
+		const int px = tileCx + dx;
+		if (px < 0 || px >= surface->getWidth())
+			continue;
+
+		const int halfH = 7 - std::abs(dx) / 2;
+		for (int py = tileCy - halfH; py <= tileCy + halfH; ++py)
+		{
+			if (py < 0 || py >= surface->getHeight())
+				continue;
+
+			const Uint8 below = surface->getPixel(px, py);
+			if (below == 0 || below == 253)
+				continue;
+
+			int zShift = 0;
+			if (unevenSurface)
+			{
+				const int localDy = py - tileCy + 7;
+				const int vx = Clamp(localDy + dx / 2, 0, 15);
+				const int vy = Clamp(localDy - dx / 2, 0, 15);
+				zShift = tileSurfaceZ - gridZ[vx / 4][vy / 4];
+			}
+
+			for (int i = 0; i < activeCount; ++i)
+			{
+				const int relX = px - active[i].sx;
+				if (std::abs(relX) > active[i].rx)
+					continue;
+				const int relY = ((py - zShift) - active[i].sy) * 2;
+				if (relX * relX + relY * relY <= active[i].rxSq)
+				{
+					Uint8 shaded = (below & 0xF0) | std::min(15, (below & 0x0F) + 1);
+					if (shaded == 253)
+						shaded = 252;
+					surface->setPixel(px, py, shaded);
+					break;
+				}
+			}
+		}
+	}
+}
+
 // Get unit group folowing marker
 Surface* Map::rtGetMarker()
 {
