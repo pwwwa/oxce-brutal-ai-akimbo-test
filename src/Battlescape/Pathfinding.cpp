@@ -66,6 +66,10 @@ Pathfinding::Pathfinding(SavedBattleGame *save) : _save(save), _unit(0), _pathPr
  */
 Pathfinding::~Pathfinding()
 {
+	for (auto* pathFind : _linkedPreviews)
+	{
+		delete pathFind;
+	}
 	// Nothing more to do here.
 }
 
@@ -274,6 +278,9 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
  */
 PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, const BattleUnit *unit, const BattleUnit *missileTarget, BattleActionMove bam) const
 {
+	if (!_save)
+		return {{INVALID_MOVE_COST, 0}};
+
 	Position pos;
 	directionToVector(direction, &pos);
 	pos += startPosition;
@@ -353,16 +360,21 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 			bool knowsOfOverlapping = false;
 			if (overlaping)
 			{
-				if (unit->getFaction() == FACTION_PLAYER && overlaping->getVisible())
-					knowsOfOverlapping = true; // player know all visible units
-				if (unit->getFaction() == overlaping->getFaction() && !_ignoreFriends)
-					knowsOfOverlapping = true;
-				if (unit->getFaction() != FACTION_PLAYER &&
-					std::find(unit->getUnitsSpottedThisTurn().begin(), unit->getUnitsSpottedThisTurn().end(), overlaping) != unit->getUnitsSpottedThisTurn().end())
-					knowsOfOverlapping = true;
-				if (overlaping != unit && overlaping != missileTarget && knowsOfOverlapping)
+				const BattlescapeGame* game = _save->getBattleGame();
+				const bool makingWay = (unit->getFaction() == overlaping->getFaction() && game && game->rtIsMakingWay(overlaping));
+				if (!makingWay)
 				{
-					return {{INVALID_MOVE_COST, 0}};
+					if (unit->getFaction() == FACTION_PLAYER && overlaping->getVisible())
+						knowsOfOverlapping = true; // player know all visible units
+					if (unit->getFaction() == overlaping->getFaction() && !_ignoreFriends)
+						knowsOfOverlapping = true;
+					if (unit->getFaction() != FACTION_PLAYER &&
+						std::find(unit->getUnitsSpottedThisTurn().begin(), unit->getUnitsSpottedThisTurn().end(), overlaping) != unit->getUnitsSpottedThisTurn().end())
+						knowsOfOverlapping = true;
+					if (overlaping != unit && overlaping != missileTarget && knowsOfOverlapping)
+					{
+						return {{INVALID_MOVE_COST, 0}};
+					}
 				}
 			}
 		}
@@ -853,7 +865,7 @@ MovementType Pathfinding::getMovementType(const BattleUnit *unit, const BattleUn
  */
 bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int part, BattleActionMove bam, const BattleUnit *missileTarget, int bigWallExclusion) const
 {
-	if (tile == 0) return true; // probably outside the map here
+	if (!_save || tile == 0) return true; // probably outside the map here
 
 	auto movementType = getMovementType(unit, missileTarget, bam);
 
@@ -901,6 +913,14 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 			BattleUnit *u = tile->getUnit();
 			if (u == unit || u == missileTarget || u->isOut())
 				return false;
+
+			if (unit && unit->getFaction() == u->getFaction())
+			{
+				const BattlescapeGame* game = _save->getBattleGame();
+				if (game && game->rtIsMakingWay(u))
+					return false;
+			}
+
 			if (missileTarget && u != missileTarget && u->getFaction() == _unit->getFaction())
 				return true;			// AI pathfinding with missiles shouldn't path through their own units
 			if (unit)
@@ -1247,10 +1267,39 @@ bool Pathfinding::previewPath(bool bRemove)
  */
 bool Pathfinding::removePreview()
 {
+	// the other units' ways of a group move preview go with it
+	const bool linked = !_linkedPreviews.empty();
+	for (auto* pf : _linkedPreviews)
+	{
+		pf->removePreview();
+		delete pf;
+	}
+	_linkedPreviews.clear();
+	if (linked)
+	{
+		_pathPreviewed = false;
+		clearAllPreviewMarkers();
+		return true;
+	}
 	if (!_pathPreviewed)
 		return false;
 	previewPath(true);
 	return true;
+}
+
+/**
+ * Takes the path preview markers off every tile of the map.
+ */
+void Pathfinding::clearAllPreviewMarkers()
+{
+	for (int i = 0; i < _save->getMapSizeXYZ(); ++i)
+	{
+		Tile* tile = _save->getTile(i);
+		tile->setPreview(-1);
+		tile->setTUMarker(-1);
+		tile->setEnergyMarker(-1);
+		tile->setMarkerColor(0);
+	}
 }
 
 /**
@@ -1346,6 +1395,11 @@ void Pathfinding::refreshPath()
 	if (switchBack)
 	{
 		_save->getBattleGame()->setTUReserved(BA_NONE);
+	}
+
+	for (auto *pathFind : _linkedPreviews)
+	{
+		pathFind->refreshPath();
 	}
 }
 

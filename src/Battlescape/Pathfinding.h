@@ -53,6 +53,8 @@ private:
 
 	SavedBattleGame *_save;
 	std::vector<PathfindingNode> _nodes, _altNodes;
+	/// Turn based group move: the previews of the other units' ways, shown and removed together with this one (owned).
+	std::vector<Pathfinding*> _linkedPreviews {};
 	int _size;
 	BattleUnit *_unit;
 	bool _pathPreviewed;
@@ -276,6 +278,11 @@ public:
 	bool removePreview();
 	/// Refresh the path preview.
 	void refreshPath();
+
+	/// Takes the path preview markers off every tile of the map.
+	void clearAllPreviewMarkers();
+	/// Turn based group move: adds the preview of another unit's way, removed together with this one (takes it over).
+	void addLinkedPreview(Pathfinding* pf) { _linkedPreviews.push_back(pf); }
 
 	/// Sets _unit in order to abuse low-level pathfinding functions from outside the class.
 	void setUnit(BattleUnit *unit);

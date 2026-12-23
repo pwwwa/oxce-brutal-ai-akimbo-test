@@ -52,6 +52,7 @@
 #include "../Interface/NumberText.h"
 #include "../Interface/Text.h"
 #include "../fmath.h"
+#include <climits>
 
 
 /*
@@ -256,6 +257,7 @@ Map::~Map()
 	delete _message;
 	delete _camera;
 	delete _txtAccuracy;
+	delete _rtMarker;
 
 	if (_game && _game->getScreen())
 	{
@@ -266,6 +268,11 @@ Map::~Map()
 	for (Projectile* stray : _strays)
 	{
 		delete stray;
+	}
+
+	for (int d = 0; d < 10; ++d)
+	{
+		delete _rtGroupDigits[d];
 	}
 }
 
@@ -298,6 +305,53 @@ void Map::init()
 	// pWWWa: unhardcode arrow images for unit selection and for scanner spotting
 	_altArrow = _game->getMod()->getSurface("arrow", false) ? _game->getMod()->getSurface("arrow", false) : _arrow;
 	_scanArrow = _game->getMod()->getSurface("scanArrow", false) ? _game->getMod()->getSurface("scanArrow", false) : _arrow;
+
+	static const char* const groupDigitGlyphs[10][5] =
+		{
+			{"lll", "l.l", "l.l", "l.l", "lll"}, // 0 (group 10)
+			{".l.", "ll.", ".l.", ".l.", "lll"}, // 1
+			{"lll", "..l", "lll", "l..", "lll"}, // 2
+			{"lll", "..l", ".ll", "..l", "lll"}, // 3
+			{"l.l", "l.l", "lll", "..l", "..l"}, // 4
+			{"lll", "l..", "lll", "..l", "lll"}, // 5
+			{"lll", "l..", "lll", "l.l", "lll"}, // 6
+			{"lll", "..l", "..l", ".l.", ".l."}, // 7
+			{"lll", "l.l", "lll", "l.l", "lll"}, // 8
+			{"lll", "l.l", "lll", "..l", "lll"}, // 9
+		};
+	for (int d = 0; d < 10; ++d)
+	{
+		_rtGroupDigits[d] = new Surface(5, 7);
+		_rtGroupDigits[d]->setPalette(this->getPalette());
+		_rtGroupDigits[d]->lock();
+		for (int y = 0; y < 7; ++y)
+		{
+			for (int x = 0; x < 5; ++x)
+			{
+				bool lit = false;
+				for (int dy = -1; dy <= 1 && !lit; ++dy)
+				{
+					for (int dx = -1; dx <= 1 && !lit; ++dx)
+					{
+						int gx = x - 1 + dx, gy = y - 1 + dy;
+						if (gx >= 0 && gx < 3 && gy >= 0 && gy < 5 && groupDigitGlyphs[d][gy][gx] == 'l')
+							lit = true;
+					}
+				}
+				if (lit)
+					_rtGroupDigits[d]->setPixel(x, y, b);
+			}
+		}
+		for (int gy = 0; gy < 5; ++gy)
+		{
+			for (int gx = 0; gx < 3; ++gx)
+			{
+				if (groupDigitGlyphs[d][gy][gx] == 'l')
+					_rtGroupDigits[d]->setPixel(gx + 1, gy + 1, f);
+			}
+		}
+		_rtGroupDigits[d]->unlock();
+	}
 
 	_projectiles.clear();
 	if (_save->getDepth() == 0)
@@ -447,6 +501,28 @@ void Map::draw()
 		}
 		_message->blit(this->getSurface());
 	}
+
+	// pWWWa: draw selection drag box
+	if (_rtBoxVisible)
+	{
+		int x1 = std::min(_rtBoxX1, _rtBoxX2);
+		int y1 = std::min(_rtBoxY1, _rtBoxY2);
+		int x2 = std::max(_rtBoxX1, _rtBoxX2);
+		int y2 = std::max(_rtBoxY1, _rtBoxY2);
+		x1 = std::max(0, std::min(targetSurface->getWidth() - 1, x1));
+		y1 = std::max(0, std::min(targetSurface->getHeight() - 1, y1));
+		x2 = std::max(0, std::min(targetSurface->getWidth() - 1, x2));
+		y2 = std::max(0, std::min(targetSurface->getHeight() - 1, y2));
+		if (x2 > x1 && y2 > y1)
+		{
+			Uint8 boxColor = Palette::blockOffset(1);
+			targetSurface->drawRect(x1, y1, x2 - x1 + 1, 1, boxColor);
+			targetSurface->drawRect(x1, y2, x2 - x1 + 1, 1, boxColor);
+			targetSurface->drawRect(x1, y1, 1, y2 - y1 + 1, boxColor);
+			targetSurface->drawRect(x2, y1, 1, y2 - y1 + 1, boxColor);
+		}
+	}
+
 }
 
 void Map::refreshAIProgress(int progress)
@@ -482,6 +558,11 @@ void Map::setPalette(const SDL_Color *colors, int firstcolor, int ncolors)
 	if (_zoomSurface)
 	{
 		_zoomSurface->setPalette(colors, firstcolor, ncolors);
+	}
+
+	if (_rtMarker)
+	{
+		_rtMarker->setPalette(colors, firstcolor, ncolors);
 	}
 }
 
@@ -1316,6 +1397,17 @@ void Map::drawTerrain(Surface *surface)
 							Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_FLOOR), obstacleShade, false, _nvColor);
 						else
 							Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_FLOOR), tileShade, false, _nvColor);
+					}
+
+					if (!_rtDrawnTiles.empty() && std::find(_rtDrawnTiles.begin(), _rtDrawnTiles.end(), mapPosition) != _rtDrawnTiles.end())
+					{
+						int level = tile->getTerrainLevel();
+						if (level < -16)
+							level = -16;
+						Surface* marker = rtGetMarker();
+						const int cx = screenPosition.x + _spriteWidth / 2;
+						const int cy = screenPosition.y + _spriteHeight - _spriteWidth / 4 + level;
+						marker->blitNShade(surface, cx - marker->getWidth() / 2, cy - marker->getHeight() / 2, 0); // pWWWa: apply opacity for group marker
 					}
 
 					auto* unit = tile->getUnit();
@@ -2328,9 +2420,31 @@ void Map::drawTerrain(Surface *surface)
 		{
 			offset.y -= 2;
 		}
-		if (this->getCursorType() != CT_NONE)
+
+		if (getCursorType() != CT_NONE)
 		{
-			_altArrow->blitNShade(surface, screenPosition.x + offset.x + (_spriteWidth / 2) - (_altArrow->getWidth() / 2), screenPosition.y + offset.y - _altArrow->getHeight() + getArrowBobForFrame(_animFrame), arrowShade);
+			for (auto* unit : *_save->getUnits())
+			{
+				if (unit->isOut() || unit->getPosition().z > _camera->getViewLevel())
+					continue;
+				const int marker = rtSelectionMarker(unit);
+				if (marker == 0)
+					continue;
+				_camera->convertMapToScreen(unit->getPosition(), &screenPosition);
+				screenPosition += _camera->getMapOffset();
+				Position offset = calculateWalkingOffset(unit).ScreenOffset;
+				if (unit->isBigUnit())
+				{
+					offset.y += 4;
+				}
+				offset.y += Position::TileZ - (unit->getHeight() + unit->getFloatHeight());
+				if (unit->isKneeled())
+				{
+					offset.y -= 2;
+				}
+				Surface* sprite = marker < 0 || !_save->isAltPressed(true) ? _altArrow : _rtGroupDigits[marker % 10];
+				sprite->blitNShade(surface, screenPosition.x + offset.x + (_spriteWidth / 2) - (sprite->getWidth() / 2), screenPosition.y + offset.y - sprite->getHeight() + getArrowBobForFrame(_animFrame), arrowShade);
+			}
 		}
 	}
 
@@ -3381,6 +3495,116 @@ void Map::disableObstacles(void)
 	{
 		_obstacleTimer->stop();
 	}
+}
+
+/**
+ * Returns the selection/group marker index for a unit on the map.
+ * @param unit Pointer to the BattleUnit to check.
+ * @return Group number (> 0), -1 if selected without a group, or 0 if unselected.
+ */
+int Map::rtSelectionMarker(const BattleUnit* unit) const
+{
+	const BattlescapeGame* game = _save->getBattleGame();
+	if (unit == _save->getSelectedUnit())
+	{
+		const int group = unit->getRtGroup();
+		return group > 0 ? group : -1;
+	}
+	if (game && game->rtIsSelected(unit))
+	{
+		const int group = unit->getRtGroup();
+		return group > 0 ? group : -1;
+	}
+	return 0;
+}
+
+/**
+ * Updates the visibility and screen coordinates of the real-time selection drag box,
+ * converting window mouse coordinates to virtual map viewport coordinates.
+ * @param visible Whether the selection box should be drawn.
+ * @param x1 Starting X coordinate in screen space.
+ * @param y1 Starting Y coordinate in screen space.
+ * @param x2 Ending X coordinate in screen space.
+ * @param y2 Ending Y coordinate in screen space.
+ */
+void Map::setRtSelectionBox(bool visible, int x1, int y1, int x2, int y2)
+{
+	// Convert screen mouse coordinates to virtual surface coordinates (supports map zoom)
+	const int vx1 = (x1 * getViewWidth()) / std::max(1, getWidth());
+	const int vy1 = (y1 * getViewHeight()) / std::max(1, getHeight());
+	const int vx2 = (x2 * getViewWidth()) / std::max(1, getWidth());
+	const int vy2 = (y2 * getViewHeight()) / std::max(1, getHeight());
+	if (_rtBoxVisible != visible || _rtBoxX1 != vx1 || _rtBoxY1 != vy1 || _rtBoxX2 != vx2 || _rtBoxY2 != vy2)
+	{
+		_rtBoxVisible = visible;
+		_rtBoxX1 = vx1;
+		_rtBoxY1 = vy1;
+		_rtBoxX2 = vx2;
+		_rtBoxY2 = vy2;
+		_redraw = true;
+	}
+}
+
+/**
+ * Sets the list of target tiles highlighted for a real-time group movement formation
+ * and triggers a map redraw if the selection changed.
+ * @param tiles Vector of tile positions to highlight (empty to clear).
+ */
+void Map::setRtDrawnTiles(const std::vector<Position>& tiles)
+{
+	if (_rtDrawnTiles != tiles)
+	{
+		_rtDrawnTiles = tiles;
+		_redraw = true;
+	}
+}
+
+/**
+ * Calculates the screen-space center coordinates of a unit, accounting for
+ * camera offset, walking interpolation, and unit height.
+ * @param unit Pointer to the BattleUnit.
+ * @param x Reference to receive the screen X coordinate.
+ * @param y Reference to receive the screen Y coordinate.
+ * @return True if the unit is active on the map and coordinates were computed.
+ */
+bool Map::getUnitScreenCenter(const BattleUnit* unit, int& x, int& y) const
+{
+	if (!unit || unit->isOut())
+	{
+		return false;
+	}
+	Position screen;
+	_camera->convertMapToScreen(unit->getPosition(), &screen);
+	screen += _camera->getMapOffset();
+	UnitWalkingOffset walk = calculateWalkingOffset(unit);
+	x = screen.x + walk.ScreenOffset.x + _spriteWidth / 2;
+	y = screen.y + walk.ScreenOffset.y + _spriteHeight / 2 - unit->getHeight() / 2;
+	return true;
+}
+// Get unit group folowing marker
+Surface* Map::rtGetMarker()
+{
+	if (!_rtMarker)
+	{
+		_rtMarker = new Surface(26, 14);
+		_rtMarker->setPalette(getPalette());
+		_rtMarker->setAlpha(50);
+		_rtMarker->lock();
+		const Uint8 edgeColor = Palette::blockOffset(1) + 4;
+		const Uint8 fillColor = Palette::blockOffset(1) + 2;
+
+		for (int y = 0; y < 14; ++y)
+		{
+			const int half = (y < 7) ? (y * 2 + 1) : ((13 - y) * 2 + 1);
+			for (int x = 13 - half; x < 13 + half; ++x)
+			{
+				const bool edge = (x == 13 - half || x == 12 + half || y == 0 || y == 13);
+				_rtMarker->setPixel(x, y, edge ? edgeColor : fillColor);
+			}
+		}
+		_rtMarker->unlock();
+	}
+	return _rtMarker;
 }
 
 }

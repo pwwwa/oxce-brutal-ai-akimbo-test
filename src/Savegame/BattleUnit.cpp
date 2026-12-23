@@ -717,6 +717,7 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("morale", _morale);
 	reader.tryRead("kneeled", _kneeled);
 	reader.tryRead("floating", _floating);
+	reader.tryRead("rtGroup", _rtGroup);
 
 	for (int i = 0; i < SIDE_MAX; i++)
 		reader["armor"][i].tryReadVal(_currentArmor[i]);
@@ -853,6 +854,8 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("kneeled", _kneeled);
 	if (_floating)
 		writer.write("floating", _floating);
+	if (_rtGroup)
+		writer.write("rtGroup", _rtGroup);
 	auto armorWriter = writer["armor"];
 	armorWriter.setAsSeq();
 	armorWriter.setFlowStyle();
@@ -1341,6 +1344,33 @@ void BattleUnit::setSurrendering(bool isSurrendering)
 }
 
 /**
+ * Ends the current step on the spot, the unit stands where it is (on the tile it is on: before the
+ * middle of a step that is still the tile it came from). Used when the step can't be finished,
+ * e.g. another unit got into the tile it was stepping into.
+ */
+void BattleUnit::rtAbortStep()
+{
+	if (_status != STATUS_WALKING && _status != STATUS_FLYING)
+	{
+		return;
+	}
+	_status = STATUS_STANDING;
+	_walkPhase = 0;
+	_verticalDirection = 0;
+	_destination = _pos;
+	_lastPos = _pos;
+	if (_floating && !_haveNoFloorBelow)
+	{
+		_floating = false;
+	}
+	if (_faceDirection >= 0)
+	{
+		_direction = _faceDirection;
+		_faceDirection = -1;
+	}
+}
+
+/**
  * Initialises variables to start walking.
  * @param direction Which way to walk.
  * @param destination The position we should end up on.
@@ -1819,6 +1849,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 	UnitSide side = SIDE_FRONT;
 	UnitBodyPart bodypart = BODYPART_TORSO;
 
+	const int healthBefore = _health, stunBefore = _stunlevel;
 	_hitByAnything = true;
 	if (_health <= 0)
 	{
@@ -2225,6 +2256,11 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			attack.attacker->setTurnsSinceSpottedByFaction(getFaction(), std::get<arg_attackerTurnsSinceSpotted>(args.data));
 			attack.attacker->setTurnsLeftSpottedForSnipersByFaction(getFaction(), std::get<arg_attackerTurnsLeftSpottedForSnipers>(args.data));
 		}
+	}
+
+	if (_health < healthBefore || _stunlevel > stunBefore)
+	{
+		++_hitCount;
 	}
 
 	return damage;

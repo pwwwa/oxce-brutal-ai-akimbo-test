@@ -53,7 +53,7 @@ UnitTurnBState::~UnitTurnBState()
 void UnitTurnBState::init()
 {
 	_unit = _action.actor;
-	if (_unit->isOut())
+	if (!_unit || _unit->isOut())
 	{
 		_parent->popState();
 		return;
@@ -108,6 +108,12 @@ void UnitTurnBState::init()
  */
 void UnitTurnBState::think()
 {
+	if (!_unit || _unit->isOut())
+	{
+		_parent->popState();
+		return;
+	}
+
 	const int tu = _chargeTUs ? (_turret ? 1 :_unit->getTurnCost()) : 0;
 
 	if (_chargeTUs && _unit->getFaction() == _parent->getSave()->getSide() && _parent->getPanicHandled() && !_action.targeting && !_parent->checkReservedTU(_unit, tu, 0))

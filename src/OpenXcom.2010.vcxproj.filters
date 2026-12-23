@@ -1233,6 +1233,8 @@
     <ClCompile Include="Basescape\SoldierVoiceState.cpp">
       <Filter>Basescape</Filter>
     </ClCompile>
+    <ClCompile Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.cpp" />
+    <ClCompile Include="Interface\RtButton.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="resource.h" />
@@ -2720,6 +2722,8 @@
     <ClInclude Include="Basescape\SoldierVoiceState.h">
       <Filter>Basescape</Filter>
     </ClInclude>
+    <ClInclude Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.h" />
+    <ClInclude Include="Interface\RtButton.h" />
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Geoscape">

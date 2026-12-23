@@ -34,6 +34,8 @@
 #include "../Mod/Mod.h"
 #include "UnitFallBState.h"
 #include "AIModule.h"
+#include <algorithm>
+#include <cmath>
 
 namespace OpenXcom
 {
@@ -64,7 +66,12 @@ void UnitWalkBState::init()
 	_unit = _action.actor;
 	_numUnitsSpotted = _unit->getUnitsSpottedThisTurn().size();
 	setNormalWalkSpeed();
-	_pf = _parent->getPathfinding();
+
+	if (!_grouped)
+	{
+		_pf = _parent->getPathfinding();
+	}
+
 	_terrain = _parent->getTileEngine();
 	_target = _action.target;
 	if (Options::traceAI) { Log(LOG_INFO) << "Walking from: " << _unit->getPosition() << "," << " to " << _target;}
@@ -73,7 +80,11 @@ void UnitWalkBState::init()
 	{
 		_beforeFirstStep = true;
 	}
-	_terrain->addMovingUnit(_unit);
+
+	if (!_grouped)
+	{
+		_terrain->addMovingUnit(_unit);
+	}
 }
 
 /**
@@ -81,7 +92,10 @@ void UnitWalkBState::init()
  */
 void UnitWalkBState::deinit()
 {
-	_terrain->removeMovingUnit(_unit);
+	if (!_grouped)
+	{
+		_terrain->removeMovingUnit(_unit);
+	}
 }
 
 /**
@@ -89,10 +103,22 @@ void UnitWalkBState::deinit()
  */
 void UnitWalkBState::think()
 {
+	auto finishWalk = [&]()
+	{
+		if (_grouped)
+		{
+			_groupDone = true;
+		}
+		else
+		{
+			_parent->popState();
+		}
+	};
+
 	if (!_unit->getArmor()->allowsMoving())
 	{
 		_pf->abortPath();
-		_parent->popState();
+		finishWalk();
 		return;
 	}
 
@@ -112,7 +138,7 @@ void UnitWalkBState::think()
 				_action.result = "STR_NOT_ENOUGH_TIME_UNITS";
 			}
 			_pf->abortPath();
-			_parent->popState();
+			finishWalk();
 			return;
 		}
 	}
@@ -121,7 +147,7 @@ void UnitWalkBState::think()
 	if (_unit->isOut())
 	{
 		_pf->abortPath();
-		_parent->popState();
+		finishWalk();
 		return;
 	}
 
@@ -134,15 +160,16 @@ void UnitWalkBState::think()
 		else
 		{
 			_pf->abortPath();
-			_parent->popState();
+			finishWalk();
 		}
 	};
 
 	if (_unit->getStatus() == STATUS_WALKING || _unit->getStatus() == STATUS_FLYING)
-	{
+	{	// next tile must be not occupied
 		if ((_parent->getSave()->getTile(_unit->getDestination())->getUnit() == 0) || // next tile must be not occupied
 			(_parent->getSave()->getTile(_unit->getDestination())->getUnit() == _unit))
 		{
+			_groupBlockedBy = nullptr;
 			bool onScreenBoundary = (_unit->getVisible() && _parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, true));
 			_unit->keepWalking(_parent->getSave(), onScreenBoundary); // advances the phase
 			playMovementSound();
@@ -153,8 +180,30 @@ void UnitWalkBState::think()
 		}
 		else if (!_falling)
 		{
-			_unit->lookAt(_unit->getDestination(), (_unit->getTurretType() != -1));	// turn to undiscovered unit
-			_pf->abortPath();
+			_unit->lookAt(_unit->getDestination(), (_unit->getTurretType() != -1)); // turn to undiscovered unit
+			if (!_grouped)
+			{
+				_pf->abortPath();
+			}
+			else
+			{
+				// turn based group move: another unit got into the tile first, wait halfway until it moves on;
+				// when it won't (it is done, or it waits for someone who is), step back and stop here
+				_groupBlockedBy = _parent->getSave()->getTile(_unit->getDestination())->getUnit();
+				if (_unit->getPosition() == _unit->getLastPosition() && (++_rtBlockedSteps >= GROUP_MAX_WAIT || !_parent->tbWillMoveOn(_unit, _groupBlockedBy)))
+				{
+					const BattleUnit* blocker = _groupBlockedBy;
+					_unit->rtAbortStep();
+					_terrain->calculateFOV(_unit);
+					if (groupFindWayAround(blocker))
+					{
+						return;
+					}
+					_pf->abortPath();
+					finishWalk();
+					return;
+				}
+			}
 		}
 
 		// unit moved from one tile to the other, update the tiles
@@ -240,7 +289,7 @@ void UnitWalkBState::think()
 
 			if (change > 1)
 			{
-				_parent->popState();
+				finishWalk();
 				return;
 			}
 			if (unitSpotted)
@@ -252,9 +301,15 @@ void UnitWalkBState::think()
 			{
 				if (_terrain->checkReactionFire(_unit, _action))
 				{
-					// unit got fired upon - stop walking
+					_groupReacted = true;
 					return cancelCurentMove();
 				}
+			}
+			if (_grouped && _rtStopping)
+			{
+				_pf->abortPath();
+				finishWalk();
+				return;
 			}
 		}
 		else if (onScreen)
@@ -339,6 +394,17 @@ void UnitWalkBState::think()
 				return cancelCurentMove();
 			}
 
+			if (_grouped)
+			{
+				if (_rtStopping)
+				{
+					_pf->abortPath();
+					finishWalk();
+					return;
+				}
+				// _groupBlockedBy = nullptr;
+			}
+
 			// we are looking in the wrong way, turn first (unless strafing)
 			// we are not using the turn state, because turning during walking costs no tu
 			if (dir != _unit->getDirection() && dir < Pathfinding::DIR_UP && !_pf->getStrafeMove())
@@ -375,14 +441,35 @@ void UnitWalkBState::think()
 					return; // don't start walking yet, wait for the ufo door to open
 				}
 			}
+
+			if (_grouped && !_falling && _parent->rtIsStepClaimed(_unit, destination))
+			{
+				if (++_rtBlockedSteps < GROUP_MAX_WAIT)
+				{
+					return; // wait a moment until the other group member steps in
+				}
+				return cancelCurentMove();
+			}
 			for (int x = size; x >= 0; --x)
 			{
 				for (int y = size; y >= 0; --y)
 				{
-					BattleUnit* unitInMyWay = _parent->getSave()->getTile(destination + Position(x,y,0))->getOverlappingUnit(_parent->getSave(), TUO_IGNORE_SMALL);  // 2+ voxels poking into the tile above, we don't kick people in the head here at XCom.
+					BattleUnit* unitInMyWay = _parent->getSave()->getTile(destination + Position(x, y, 0))->getOverlappingUnit(_parent->getSave(), TUO_IGNORE_SMALL);
 					// can't walk into units in this tile, or on top of other units sticking their head into this tile
 					if (!_falling && unitInMyWay && unitInMyWay != _unit)
 					{
+						if (_grouped)
+						{
+							_groupBlockedBy = unitInMyWay;
+							if (++_rtBlockedSteps < GROUP_MAX_WAIT && _parent->tbWillMoveOn(_unit, unitInMyWay))
+							{
+								return;
+							}
+							if (groupFindWayAround(unitInMyWay))
+							{
+								return;
+							}
+						}
 						_action.clearTU();
 						_unit->increaseAIWalkAbortCounter();
 						return cancelCurentMove();
@@ -402,6 +489,8 @@ void UnitWalkBState::think()
 				{
 					_unit->startWalking(dir, destination, _parent->getSave());
 					_beforeFirstStep = false;
+					_rtBlockedSteps = 0;
+					_groupBlockedBy = nullptr;
 				}
 			}
 			// make sure the unit sprites are up to date
@@ -557,8 +646,18 @@ void UnitWalkBState::postPathProcedures()
 			unit->checkForReactivation(_parent->getSave());
 		}
 	}
+
 	if (!_falling)
-		_parent->popState();
+	{
+		if (_grouped)
+		{
+			_groupDone = true;
+		}
+		else
+		{
+			_parent->popState();
+		}
+	}
 }
 
 /**
@@ -634,6 +733,169 @@ void UnitWalkBState::playMovementSound()
 	if (sound >= 0)
 	{
 		_parent->getMod()->getSoundByDepth(_parent->getDepth(), sound)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
+	}
+}
+
+void UnitWalkBState::rtStop()
+{
+	_rtStopping = true;
+	if (_unit && _unit->getStatus() == STATUS_TURNING)
+	{
+		_unit->abortTurn();
+	}
+	if (_pf)
+	{
+		_pf->abortPath();
+	}
+}
+
+bool UnitWalkBState::groupFindWayAround(const BattleUnit* blocker)
+{
+	if (_groupWaysAround >= 3)
+	{
+		return false;
+	}
+	++_groupWaysAround;
+	_parent->tbSetPathBlocker(blocker);
+	_pf->calculate(_unit, _target, _action.getMoveType());
+	_parent->tbSetPathBlocker(nullptr);
+	if (_pf->getStartDirection() == -1)
+	{
+		return false;
+	}
+	_rtBlockedSteps = 0;
+	_groupBlockedBy = nullptr;
+	return true;
+}
+
+GroupWalkBState::GroupWalkBState(BattlescapeGame* parent, BattleAction action, const std::vector<BattleAction>& moves) : BattleState(parent, action), _moves(moves)
+{
+}
+
+
+GroupWalkBState::~GroupWalkBState()
+{
+	for (auto* walker : _walkers)
+	{
+		_parent->rtReleasePathfinding(walker->getPathfinding());
+		delete walker;
+	}
+}
+
+void GroupWalkBState::init()
+{
+	if (!_walkers.empty())
+	{
+		return;
+	}
+	std::vector<const BattleUnit*> group;
+	for (const auto& move : _moves)
+	{
+		group.push_back(move.actor);
+	}
+	_parent->tbSetMovingGroup(group);
+	for (const auto& move : _moves)
+	{
+		if (!move.actor || move.actor->isOut())
+		{
+			continue;
+		}
+		Pathfinding* pf = _parent->rtAcquirePathfinding();
+		pf->calculate(move.actor, move.target, move.getMoveType());
+		if (pf->getStartDirection() == -1)
+		{
+			_parent->rtReleasePathfinding(pf);
+			continue;
+		}
+		auto* walker = new UnitWalkBState(_parent, move);
+		walker->setGroupMember(pf);
+		walker->init();
+		_walkers.push_back(walker);
+	}
+	if (_walkers.empty())
+	{
+		_parent->tbSetMovingGroup({});
+		_parent->setGroupWalkers(nullptr);
+		_parent->popState();
+		return;
+	}
+	_parent->setGroupWalkers(&_walkers);
+}
+
+
+void GroupWalkBState::deinit()
+{
+	_parent->setGroupWalkers(nullptr);
+	_parent->tbSetMovingGroup({});
+	for (auto* walker : _walkers)
+	{
+		walker->deinit();
+	}
+	BattleUnit* selected = _parent->getSave()->getSelectedUnit();
+	if (selected)
+	{
+		_parent->getSave()->getBattleState()->updateSoldierInfo();
+	}
+}
+
+void GroupWalkBState::cancel()
+{
+	for (auto* walker : _walkers)
+	{
+		walker->rtStop();
+	}
+}
+
+void GroupWalkBState::think()
+{
+	auto* fallingUnits = _parent->getSave()->getFallingUnits();
+	if (_falling)
+	{
+		if (fallingUnits->empty())
+		{
+			_falling = false;
+		}
+		else
+		{
+			return;
+		}
+	}
+	bool allDone = true;
+	bool anyReacted = false;
+	for (auto* walker : _walkers)
+	{
+		if (walker->groupDone())
+		{
+			continue;
+		}
+		walker->think();
+		if (!fallingUnits->empty())
+		{
+			_falling = true;
+			return;
+		}
+		if (walker->groupReacted())
+		{
+			anyReacted = true;
+		}
+		if (!walker->groupDone())
+		{
+			allDone = false;
+		}
+	}
+	if (anyReacted)
+	{
+		for (auto* walker : _walkers)
+		{
+			if (!walker->groupDone())
+			{
+				walker->rtStop();
+			}
+		}
+	}
+	if (allDone)
+	{
+		_parent->popState();
 	}
 }
 

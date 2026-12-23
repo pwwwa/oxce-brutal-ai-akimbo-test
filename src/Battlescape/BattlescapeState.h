@@ -41,6 +41,7 @@ class BattleItem;
 class Timer;
 class WarningMessage;
 class BattlescapeGame;
+class RtGroupButton;
 
 /**
  * Battlescape screen which shows the tactical battle.
@@ -108,6 +109,25 @@ private:
 	int _autosave;
 	int _numberOfDirectlyVisibleUnits, _numberOfEnemiesTotal, _numberOfEnemiesTotalPlusWounded;
 	Uint8 _indicatorTextColor, _indicatorGreen, _indicatorBlue, _indicatorPurple;
+
+	bool _rtLeftDown = false;
+	bool _rtIgnoreNextClick = false;
+	int _rtDragStartX = 0, _rtDragStartY = 0;
+	bool _rtLineDown = false, _rtLineAttack = false;
+	std::vector<Position> _rtLineTiles;
+	std::vector<RtGroupButton*> _rtGroupButtons;
+	std::vector<std::vector<BattleUnit*> > _rtGroupDotUnits;
+	std::vector<unsigned> _rtGroupHits;
+
+	void rtAddLineTile(int mx, int my);
+	void rtEndLine();
+	bool rtHandleNumberKey(SDLKey key, bool ctrlPressed, bool shiftPressed, bool altPressed);
+	void rtUpdateGroupBar();
+	void rtGroupButtonClick(Action *action);
+	void rtSelectControlGroup(int group, bool add = false);
+	void rtSelectGroupSoldier(BattleUnit *unit, bool toggle);
+	bool rtOutOfAmmo(const BattleUnit *unit) const;
+
 	/// Popups a context sensitive list of actions the user can choose from.
 	void handleItemClick(BattleItem *item, bool rightClick);
 	/// Shifts the red colors of the visible unit buttons backgrounds.
@@ -141,6 +161,8 @@ public:
 	void mapPress(Action *action);
 	/// Handler for clicking the map.
 	void mapClick(Action *action);
+	/// Handler for releasing mouse on the map.
+	void mapRelease(Action* action);
 	/// Handler for entering with mouse to the map surface.
 	void mapIn(Action *action);
 	/// Handler for clicking the Unit Up button.
@@ -274,6 +296,8 @@ public:
 	void mouseOutIcons(Action *action);
 	/// Checks if the mouse is over the icons.
 	bool getMouseOverIcons() const;
+	/// Checks if the mouse is over any HUD button outside the main icon bar.
+	bool rtMouseOverHud(Action* action) const;
 	/// Is the player allowed to press buttons?
 	bool allowButtons(bool allowSaving = false) const;
 	/// Handler for clicking the reserve TUs to kneel button.

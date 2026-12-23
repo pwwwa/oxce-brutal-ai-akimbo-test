@@ -244,6 +244,7 @@ set ( interface_src
   Interface/ImageButton.cpp
   Interface/NumberText.cpp
   Interface/ProgressBar.cpp
+  Interface/RtButton.cpp
   Interface/ScrollBar.cpp
   Interface/Slider.cpp
   Interface/Text.cpp

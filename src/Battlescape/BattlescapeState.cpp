@@ -89,6 +89,7 @@
 #include "../Mod/RuleSoldier.h"
 #include "../Mod/RuleVideo.h"
 #include "../Basescape/SoldiersAIState.h"
+#include "../Interface/RtButton.h"
 
 namespace OpenXcom
 {
@@ -430,6 +431,7 @@ BattlescapeState::BattlescapeState() :
 	_map->onMouseOver((ActionHandler)&BattlescapeState::mapOver);
 	_map->onMousePress((ActionHandler)&BattlescapeState::mapPress);
 	_map->onMouseClick((ActionHandler)&BattlescapeState::mapClick, 0);
+	_map->onMouseRelease((ActionHandler)&BattlescapeState::mapRelease, 0);
 	_map->onMouseIn((ActionHandler)&BattlescapeState::mapIn);
 
 	_numLayers->setColor(Palette::blockOffset(1)-2);
@@ -777,6 +779,7 @@ BattlescapeState::BattlescapeState() :
  */
 BattlescapeState::~BattlescapeState()
 {
+	_rtGroupDotUnits.clear();
 	delete _animTimer;
 	delete _gameTimer;
 	delete _battleGame;
@@ -788,7 +791,7 @@ void BattlescapeState::resetPalettes()
 {
 	if (_paletteResetNeeded)
 	{
-		for (auto& origPal : _game->getMod()->getPalettes())
+		for (auto &origPal : _game->getMod()->getPalettes())
 		{
 			if (origPal.first.find("PAL_") == 0)
 			{
@@ -944,6 +947,49 @@ void BattlescapeState::think()
  */
 void BattlescapeState::mapOver(Action *action)
 {
+	if (_mouseOverIcons)
+	{
+		const int mx = (int)action->getAbsoluteXMouse();
+		const int my = (int)action->getAbsoluteYMouse();
+		if (mx < _icons->getX() || mx >= _icons->getX() + _icons->getWidth() || my < _icons->getY() || my >= _icons->getY() + _icons->getHeight())
+		{
+			_mouseOverIcons = false;
+		}
+	}
+
+	if (_rtLineDown && action->getDetails()->type == SDL_MOUSEMOTION)
+	{
+		const Uint8 buttons = SDL_GetMouseState(nullptr, nullptr);
+		const bool held = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0 || (buttons & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0;
+		if (!held)
+		{
+			rtEndLine();
+		}
+		else
+		{
+			rtAddLineTile((int)action->getAbsoluteXMouse(), (int)action->getAbsoluteYMouse());
+			return;
+		}
+	}
+
+	if (_rtLeftDown)
+	{
+		if (action->getDetails()->type == SDL_MOUSEMOTION && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) == 0)
+		{
+			_rtLeftDown = false;
+			_map->setRtSelectionBox(false);
+			_battleGame->setupCursor();
+			return;
+		}
+		int mx = (int)action->getAbsoluteXMouse();
+		int my = (int)action->getAbsoluteYMouse();
+		if (std::abs(mx - _rtDragStartX) > Options::dragScrollPixelTolerance || std::abs(my - _rtDragStartY) > Options::dragScrollPixelTolerance)
+		{
+			_map->setRtSelectionBox(true, _rtDragStartX, _rtDragStartY, mx, my);
+			_map->setCursorType(CT_NONE); // hide cursor during selection dragging
+		}
+	}
+
 	if (_isMouseScrolling && action->getDetails()->type == SDL_MOUSEMOTION)
 	{
 		// The following is the workaround for a rare problem where sometimes
@@ -1051,7 +1097,6 @@ void BattlescapeState::mapOver(Action *action)
 void BattlescapeState::mapPress(Action *action)
 {
 	// don't handle mouseclicks over the buttons (it overlaps with map surface)
-	if (_mouseOverIcons) return;
 
 	if (action->getDetails()->button.button == Options::battleDragScrollButton)
 	{
@@ -1069,6 +1114,78 @@ void BattlescapeState::mapPress(Action *action)
 		_totalMouseMoveX = 0; _totalMouseMoveY = 0;
 		_mouseMovedOverThreshold = false;
 		_mouseScrollingStartTime = SDL_GetTicks();
+	}
+}
+/*
+* Mouse button release key handler
+* @param action current battle action struct
+*/
+void BattlescapeState::mapRelease(Action* action)
+{
+	if (_rtLineDown)
+	{
+		const bool hadLine = _rtLineTiles.size() >= 2;
+		rtEndLine();
+		if (hadLine)
+		{
+			_rtIgnoreNextClick = true;
+		}
+		return;
+	}
+
+	if (_rtLeftDown && action->getDetails()->button.button == SDL_BUTTON_LEFT)
+	{
+		_rtLeftDown = false;
+		_map->setRtSelectionBox(false);
+		_battleGame->setupCursor();
+		int mx = (int)action->getAbsoluteXMouse();
+		int my = (int)action->getAbsoluteYMouse();
+		if (std::abs(mx - _rtDragStartX) > Options::dragScrollPixelTolerance || std::abs(my - _rtDragStartY) > Options::dragScrollPixelTolerance)
+		{
+			if (_battleGame->isBusy() || _save->getSide() != FACTION_PLAYER)
+			{
+				_rtIgnoreNextClick = true;
+				return;
+			}
+			// Convert screen drag rectangle to virtual map view coordinates (supports map zoom)
+			const int sx1 = (_rtDragStartX * _map->getViewWidth()) / std::max(1, _map->getWidth());
+			const int sy1 = (_rtDragStartY * _map->getViewHeight()) / std::max(1, _map->getHeight());
+			const int sx2 = (mx * _map->getViewWidth()) / std::max(1, _map->getWidth());
+			const int sy2 = (my * _map->getViewHeight()) / std::max(1, _map->getHeight());
+			int x1 = std::min(sx1, sx2);
+			int y1 = std::min(sy1, sy2);
+			int x2 = std::max(sx1, sx2);
+			int y2 = std::max(sy1, sy2);
+
+			std::vector<BattleUnit*> picked;
+			if (_game->isShiftPressed(true))
+			{
+				picked = _battleGame->tbGetGroup();
+			}
+			for (auto* unit : *_save->getUnits())
+			{
+				if (unit->isOut() || unit->getFaction() != FACTION_PLAYER)
+					continue;
+				if (_game->isShiftPressed() ? unit->getPosition().z > _map->getCamera()->getViewLevel() : unit->getPosition().z != _map->getCamera()->getViewLevel())
+					continue;
+				int ux = 0, uy = 0;
+				if (_map->getUnitScreenCenter(unit, ux, uy) && ux >= x1 && ux <= x2 && uy >= y1 && uy <= y2)
+				{
+					if (std::find(picked.begin(), picked.end(), unit) == picked.end())
+					{
+						picked.push_back(unit);
+					}
+				}
+			}
+			if (!picked.empty())
+			{
+				_save->getPathfinding()->removePreview();
+				_battleGame->rtSetSelection(picked);
+				_battleGame->playUnitResponseSound(picked.front(), 0);
+			}
+			_rtIgnoreNextClick = true;
+			return;
+		}
 	}
 }
 
@@ -1130,8 +1247,12 @@ void BattlescapeState::mapClick(Action *action)
 	}
 
 	// don't handle mouseclicks over the buttons (it overlaps with map surface)
-	if (_mouseOverIcons) return;
 
+	if (_rtIgnoreNextClick && action->getDetails()->button.button == SDL_BUTTON_LEFT)
+	{
+		_rtIgnoreNextClick = false;
+		return;
+	}
 
 	// don't accept leftclicks if there is no cursor or there is an action busy
 	if (_map->getCursorType() == CT_NONE || _battleGame->isBusy()) return;
@@ -1180,8 +1301,13 @@ void BattlescapeState::mapClick(Action *action)
  * Handles mouse entering the map surface.
  * @param action Pointer to an action.
  */
-void BattlescapeState::mapIn(Action *)
+void BattlescapeState::mapIn(Action*)
 {
+	_mouseOverIcons = false;
+	_rtLineDown = false;
+	_rtLeftDown = false;
+	_map->setRtDrawnTiles({});
+	_map->setRtSelectionBox(false);
 	_isMouseScrolling = false;
 	_map->setButtonsPressed(Options::battleDragScrollButton, false);
 }
@@ -1269,8 +1395,8 @@ void BattlescapeState::btnKneelClick(Action *)
 		BattleUnit *bu = _save->getSelectedUnit();
 		if (bu)
 		{
-			_battleGame->kneel(bu);
-			toggleKneelButton(bu);
+			_battleGame->groupKneel(); // _battleGame->kneel(bu);
+			toggleKneelButton(_save->getSelectedUnit()); // toggleKneelButton(bu);
 
 			// update any path preview when unit kneels
 			if (_battleGame->getPathfinding()->isPathPreviewed())
@@ -1693,6 +1819,12 @@ void BattlescapeState::btnRightHandItemClick(Action *action)
  */
 void BattlescapeState::btnVisibleUnitClick(Action *action)
 {
+	// When group buttons are enabled, Alt + number centers on spotted enemy; otherwise plain number key does
+	if (action->getDetails()->type == SDL_KEYDOWN && (_game->isAltPressed() != Options::rtGroupButtons))
+	{
+		return;
+	}
+
 	int btnID = -1;
 
 	// got to find out which button was pressed
@@ -1984,7 +2116,7 @@ void BattlescapeState::btnReserveClick(Action *action)
  */
 void BattlescapeState::btnReloadClick(Action *)
 {
-	if (playableUnitSelected() && _save->getSelectedUnit()->reloadAmmo())
+	if (playableUnitSelected() && _battleGame->reloadSelected() /** / _save->getSelectedUnit()->reloadAmmo()/**/)
 	{
 		_game->getMod()->getSoundByDepth(_save->getDepth(), _save->getSelectedUnit()->getReloadSound())->play(-1, getMap()->getSoundAngle(_save->getSelectedUnit()->getPosition()));
 		updateSoldierInfo();
@@ -2346,7 +2478,7 @@ void BattlescapeState::updateSoldierInfo(bool checkFOV)
 	int j = 0;
 
 	if (Options::altSpottedUnits)
-	{
+	{// pWWWa: reassign visible buttons: 1st is reserved for friendly unit in the most emegergency state.
 		BattleUnit* sosUnit = nullptr;
 		int minHP = 0;
 		bool isFirst = true;
@@ -2479,6 +2611,7 @@ void BattlescapeState::updateSoldierInfo(bool checkFOV)
 	}
 
 	updateUiButton(battleUnit);
+	rtUpdateGroupBar();
 }
 
 void BattlescapeState::updateUiButton(const BattleUnit *battleUnit)
@@ -2636,6 +2769,8 @@ void BattlescapeState::animate()
 	{
 		drawHandsItems();
 	}
+
+	rtUpdateGroupBar();
 }
 
 /**
@@ -2791,6 +2926,11 @@ inline void BattlescapeState::handle(Action *action)
 	{
 		if (_game->getCursor()->getVisible() || ((action->getDetails()->type == SDL_MOUSEBUTTONDOWN || action->getDetails()->type == SDL_MOUSEBUTTONUP) && _game->isRightClick(action)))
 		{
+			if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+			{
+				_map->setButtonsPressed(action->getDetails()->button.button, false);
+			}
+
 			State::handle(action);
 
 			if (Options::touchEnabled == false && _isMouseScrolling && !Options::battleDragScrollInvert)
@@ -2816,6 +2956,11 @@ inline void BattlescapeState::handle(Action *action)
 				bool ctrlPressed = _game->isCtrlPressed();
 				bool shiftPressed = _game->isShiftPressed();
 				bool altPressed = _game->isAltPressed();
+
+				if (rtHandleNumberKey(key, ctrlPressed, shiftPressed, altPressed))
+				{
+					return;
+				}
 
 				// "shift-hotkey" - select without centering
 				if (shiftPressed)
@@ -3438,19 +3583,19 @@ inline void BattlescapeState::handle(Action *action)
 							int turnDelta = 0;
 							switch (key)
 							{
-								case SDLK_KP8:
-												numpadDir = facing;
-												break; // forward
-								case SDLK_KP5:
-												numpadDir = (facing + 4) % 8;
-												break; // backward
+								case SDLK_KP8: numpadDir = facing;			 break; // forward
+								case SDLK_KP5: numpadDir = (facing + 4) % 8; break; // backward
 								case SDLK_KP4:
-												numpadDir = (facing - 1 + 8) % 8;
-												turnDelta = -1;
-												break; // turn left
+								{	// turn left
+									numpadDir = (facing - 1 + 8) % 8;
+									turnDelta = -1;
+									break;
+								}
 								case SDLK_KP6:
-												numpadDir = (facing + 1) % 8;
-												turnDelta = 1; // turn right
+								{	// turn right
+									numpadDir = (facing + 1) % 8;
+									turnDelta = 1;
+								}
 							}
 							if (numpadDir >= 0)
 							{
@@ -4126,7 +4271,7 @@ void BattlescapeState::btnZeroTUsClick(Action *action)
 		action->getSender()->mousePress(&a, this);
 		if (_battleGame->getSave()->getSelectedUnit())
 		{
-			_battleGame->getSave()->getSelectedUnit()->clearTimeUnits();
+			_battleGame->tbGroupZeroTus(); //_battleGame->getSave()->getSelectedUnit()->clearTimeUnits();
 			updateSoldierInfo();
 		}
 	}
@@ -4434,6 +4579,10 @@ void BattlescapeState::resize(int &dX, int &dY)
 	for (auto* surf : _surfaces)
 	{
 		if (surf == _btnCtrl || surf == _btnAlt || surf == _btnShift || surf == _btnRMB || surf == _btnMMB)
+		{
+			continue;
+		}
+		if (std::find(_rtGroupButtons.begin(), _rtGroupButtons.end(), surf) != _rtGroupButtons.end())
 		{
 			continue;
 		}
@@ -5022,6 +5171,540 @@ void BattlescapeState::primeItem()
 
 	updateSoldierInfo(false);
 
+}
+
+/**
+ * Adds the tile under the mouse to the line drawn for a group move.
+ * @param mx mouse x position
+ * @param my mouse y position
+ */
+void BattlescapeState::rtAddLineTile(int mx, int my)
+{
+	_map->setSelectorPosition(mx, my);
+	Position pos;
+	_map->getSelectorPosition(&pos);
+	if (!_save->getTile(pos))
+	{
+		return;
+	}
+	if (_rtLineTiles.empty() || _rtLineTiles.back() != pos)
+	{
+		_rtLineTiles.push_back(pos);
+		_map->setRtDrawnTiles(_rtLineTiles);
+	}
+}
+
+/**
+ * Finishes drawing a line for a group move and orders the selected group to line up along it.
+ */
+void BattlescapeState::rtEndLine()
+{
+	_rtLineDown = false;
+	_map->setRtDrawnTiles({});
+	if (_rtLineTiles.empty() || !allowButtons())
+	{
+		_rtLineTiles.clear();
+		return;
+	}
+	std::vector<BattleUnit*> group = _battleGame->tbGetGroup();
+	if (group.size() > 1)
+	{
+		const bool run = _game->isCtrlPressed(true);
+		if (_rtLineTiles.size() < 2)
+		{
+			_battleGame->tbGroupMove(group, _rtLineTiles.front(), run, false, false);
+		}
+		else
+		{
+			_battleGame->tbLineMove(group, _rtLineTiles, run);
+		}
+	}
+	_rtLineTiles.clear();
+}
+
+/**
+ * Handles the number keys 1..0 for control groups (turn-based group control).
+ * - Ctrl + 1..0: assign the selected group to control group 1..10 (if all already belong to it, clear their group).
+ * - Shift + 1..0: add the selected group to control group 1..10.
+ * - Alt + 1..0: center camera on spotted enemy 1..10 (vanilla hotkey behavior).
+ * - 1..0 alone: select control group 1..10 (or center camera on it if already selected).
+ */
+bool BattlescapeState::rtHandleNumberKey(SDLKey key, bool ctrlPressed, bool shiftPressed, bool altPressed)
+{
+	int group = 0;
+	switch (key)
+	{
+		case SDLK_1: group = 1;	 break;
+		case SDLK_2: group = 2;	 break;
+		case SDLK_3: group = 3;	 break;
+		case SDLK_4: group = 4;	 break;
+		case SDLK_5: group = 5;	 break;
+		case SDLK_6: group = 6;	 break;
+		case SDLK_7: group = 7;	 break;
+		case SDLK_8: group = 8;	 break;
+		case SDLK_9: group = 9;	 break;
+		case SDLK_0: group = 10; break;
+		default: return false;
+	}
+
+	if (_save->getSide() != FACTION_PLAYER)
+	{
+		return false;
+	}
+
+	// Center on spotted enemy: Alt + 1..0 when group buttons are enabled, or plain 1..0 when disabled
+	if (Options::rtGroupButtons ? altPressed : (!altPressed && !ctrlPressed && !shiftPressed))
+	{
+		const int index = group - 1;
+		if (index >= 0 && index < _visibleMax && _btnVisibleUnit[index]->getVisible())
+		{
+			SDL_Event ev{};
+			ev.type = SDL_MOUSEBUTTONDOWN;
+			ev.button.button = SDL_BUTTON_LEFT;
+			Action a(&ev, 0.0, 0.0, 0, 0);
+			a.setSender(_btnVisibleUnit[index]);
+			btnVisibleUnitClick(&a);
+		}
+		return true;
+	}
+
+	if (!allowButtons())
+	{
+		return true;
+	}
+
+	if (ctrlPressed)
+	{
+		const std::vector<BattleUnit*> selection = _battleGame->tbGetGroup();
+		if (selection.empty())
+		{
+			return true;
+		}
+		bool allInGroup = true;
+		for (const auto* unit : selection)
+		{
+			if (unit->getRtGroup() != group)
+			{
+				allInGroup = false;
+				break;
+			}
+		}
+		for (auto* unit : *_save->getUnits())
+		{
+			if (unit->getFaction() != FACTION_PLAYER)
+				continue;
+			const bool inSelection = std::find(selection.begin(), selection.end(), unit) != selection.end();
+			if (inSelection)
+			{
+				unit->setRtGroup(allInGroup ? 0 : group);
+			}
+			else if (!allInGroup && unit->getRtGroup() == group)
+			{
+				unit->setRtGroup(0);
+			}
+		}
+		rtUpdateGroupBar();
+		_map->invalidate();
+		return true;
+	}
+
+	if (shiftPressed)
+	{
+		const std::vector<BattleUnit*> selection = _battleGame->tbGetGroup();
+		for (auto* unit : selection)
+		{
+			if (unit->getFaction() == FACTION_PLAYER && !unit->isOut())
+			{
+				unit->setRtGroup(group);
+			}
+		}
+		rtUpdateGroupBar();
+		_map->invalidate();
+		return true;
+	}
+
+	rtSelectControlGroup(group, false);
+	return true;
+}
+
+/**
+ * Checks whether any firearm held by the unit is completely out of ammo (supports dual-wield / akimbo).
+ */
+bool BattlescapeState::rtOutOfAmmo(const BattleUnit* unit) const
+{
+	for (const BattleItem* weapon : {unit->getRightHandWeapon(), unit->getLeftHandWeapon()})
+	{
+		if (weapon && weapon->isWeaponWithAmmo() && !weapon->haveAnyAmmo())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Updates the control group bar above the battlescape interface.
+ */
+void BattlescapeState::rtUpdateGroupBar()
+{
+	if (!Options::rtGroupButtons || _save->getSide() != FACTION_PLAYER)
+	{
+		for (auto* button : _rtGroupButtons)
+		{
+			button->setVisible(false);
+		}
+		_rtGroupDotUnits.clear();
+		return;
+	}
+
+	// Collect player units per group: 1..10 for control groups, 0 for ungrouped soldiers
+	std::vector<BattleUnit*> members[11];
+	for (auto* unit : *_save->getUnits())
+	{
+		if (unit->isIgnored() || unit->getStatus() == STATUS_DEAD || unit->getFaction() != FACTION_PLAYER)
+		{
+			continue;
+		}
+		const int g = unit->getRtGroup();
+		if (g >= 1 && g <= 10)
+		{
+			members[g].push_back(unit);
+		}
+		else
+		{
+			members[0].push_back(unit);
+		}
+	}
+
+	// Order of buttons: 1..10, followed by 0 (ungrouped)
+	std::vector<int> shownGroups;
+	for (int g = 1; g <= 10; ++g)
+	{
+		if (!members[g].empty())
+		{
+			shownGroups.push_back(g);
+		}
+	}
+	if (!members[0].empty())
+	{
+		shownGroups.push_back(0);
+	}
+
+	// Ensure enough RtGroupButton surfaces exist
+	while (_rtGroupButtons.size() < shownGroups.size())
+	{
+		auto* btn = new RtGroupButton(RtGroupButton::WIDTH, RtGroupButton::heightFor(0), 0, 0, 1);
+		btn->setPalette(_palette);
+		btn->onMouseClick((ActionHandler)&BattlescapeState::rtGroupButtonClick, SDL_BUTTON_LEFT);
+		btn->onMouseClick((ActionHandler)&BattlescapeState::rtGroupButtonClick, SDL_BUTTON_RIGHT);
+		add(btn);
+		_rtGroupButtons.push_back(btn);
+	}
+
+	const bool blink = ((_save->getAnimFrame() / 2) % 2) == 0;
+	const std::vector<BattleUnit*> selectedGroup = _battleGame->tbGetGroup();
+
+	// Track hit flashes per unit ID
+	std::vector<unsigned> maxHitId;
+	for (const auto* unit : *_save->getUnits())
+	{
+		if (unit->getId() >= 0)
+		{
+			if ((size_t)unit->getId() >= _rtGroupHits.size())
+			{
+				_rtGroupHits.resize((size_t)unit->getId() + 1, 0);
+			}
+			if (_rtGroupHits[unit->getId()] != unit->getHitCount())
+			{
+				_rtGroupHits[unit->getId()] = unit->getHitCount();
+			}
+		}
+	}
+
+	_rtGroupDotUnits.resize(shownGroups.size());
+	const int baseX = _icons->getX() + 48;
+	const int baseY = _icons->getY() - 2;
+	int curX = baseX;
+
+	for (size_t i = 0; i < shownGroups.size(); ++i)
+	{
+		const int g = shownGroups[i];
+		const auto& units = members[g];
+		_rtGroupDotUnits[i] = units;
+
+		RtGroupButton* btn = _rtGroupButtons[i];
+		const int h = RtGroupButton::heightFor((int)units.size());
+		btn->setWidth(RtGroupButton::WIDTH);
+		btn->setHeight(h);
+		btn->setX(curX);
+		btn->setY(baseY - h);
+		btn->setCount((int)units.size());
+		btn->setVisible(true);
+
+		// Note: group number stored via _rtGroupDotUnits; recreate if group id differs
+		btn->setGroup(g);
+
+		bool allSelected = !units.empty();
+		std::vector<int> dots;
+		dots.reserve(units.size());
+
+		for (const auto* unit : units)
+		{
+			const bool isSel = std::find(selectedGroup.begin(), selectedGroup.end(), unit) != selectedGroup.end();
+			if (!isSel)
+			{
+				allSelected = false;
+			}
+
+			int dot = RtGroupButton::DOT_HEALTHY;
+			const int maxHp = std::max(1, (int)unit->getBaseStats()->health);
+			const int maxTu = std::max(1, (int)unit->getBaseStats()->tu);
+			const int maxEn = std::max(1, (int)unit->getBaseStats()->stamina);
+			const bool woundedOrBurning = unit->getFatalWounds() > 0 || unit->getFire() > 0;
+
+			if (unit->getStatus() == STATUS_UNCONSCIOUS)
+			{
+				dot = RtGroupButton::DOT_UNCONSCIOUS;
+			}
+			else if (unit->getHealth() * 2 < maxHp && woundedOrBurning)
+			{
+				dot = RtGroupButton::DOT_CRITICAL;
+			}
+			else if (woundedOrBurning)
+			{
+				dot = RtGroupButton::DOT_FATAL_WOUND;
+			}
+			else if (unit->getStatus() == STATUS_PANICKING || unit->getStatus() == STATUS_BERSERK)
+			{
+				dot = RtGroupButton::DOT_PANIC;
+			}
+			else if (unit->getMorale() < 50)
+			{
+				dot = RtGroupButton::DOT_LOW_MORALE;
+			}
+			else if (unit->getHealth() * 2 < maxHp)
+			{
+				dot = RtGroupButton::DOT_NEAR_DEATH;
+			}
+			else if (rtOutOfAmmo(unit))
+			{
+				dot = RtGroupButton::DOT_OUT_OF_AMMO;
+			}
+			else if (unit->getHealth() > 0 && unit->getStunlevel() * 100 / unit->getHealth() >= 75)
+			{
+				dot = RtGroupButton::DOT_PASSING_OUT;
+			}
+			else if (unit->getEnergy() * 4 < maxEn)
+			{
+				dot = RtGroupButton::DOT_EXHAUSTED;
+			}
+			else if (!const_cast<BattleUnit*>(unit)->getVisibleUnits()->empty())
+			{
+				dot = RtGroupButton::DOT_ENEMY_IN_SIGHT;
+			}
+			else if (unit->getTimeUnits() == maxTu && unit->getHealth() * 10 >= maxHp * 9)
+			{
+				dot = RtGroupButton::DOT_FRESH;
+			}
+
+			if (isSel)
+			{
+				dot |= RtGroupButton::DOT_SELECTED;
+			}
+			dots.push_back(dot);
+		}
+
+		btn->setActive(allSelected);
+		btn->setDots(dots, blink);
+		curX += RtGroupButton::WIDTH + 2;
+	}
+
+	for (size_t i = shownGroups.size(); i < _rtGroupButtons.size(); ++i)
+	{
+		_rtGroupButtons[i]->setVisible(false);
+	}
+}
+
+/**
+ * Handles clicks on a control group button (or on an individual soldier dot inside it).
+ */
+void BattlescapeState::rtGroupButtonClick(Action* action)
+{
+	if (!allowButtons())
+	{
+		return;
+	}
+	RtGroupButton* btn = dynamic_cast<RtGroupButton*>(action->getSender());
+	if (!btn)
+	{
+		return;
+	}
+
+	// Check if the click landed on a specific soldier dot
+	const int localX = (int)action->getRelativeXMouse();
+	const int localY = (int)action->getRelativeYMouse();
+	const int dotIndex = btn->dotAt(localX, localY);
+
+	for (size_t i = 0; i < _rtGroupButtons.size(); ++i)
+	{
+		if (_rtGroupButtons[i] == btn && i < _rtGroupDotUnits.size())
+		{
+			if (dotIndex >= 0 && dotIndex < (int)_rtGroupDotUnits[i].size())
+			{
+				rtSelectGroupSoldier(_rtGroupDotUnits[i][dotIndex], _game->isShiftPressed(true));
+				action->getDetails()->type = SDL_NOEVENT;
+				return;
+			}
+			break;
+		}
+	}
+
+	// Clicked the group button itself
+	const int group = btn->getGroup();
+	if (group == 0)
+	{
+		// Select all ungrouped living soldiers
+		std::vector<BattleUnit*> ungrouped;
+		if (_game->isShiftPressed(true))
+		{
+			ungrouped = _battleGame->tbGetGroup();
+		}
+		for (auto* unit : *_save->getUnits())
+		{
+			if (!unit->isOut() && unit->getFaction() == FACTION_PLAYER && unit->getRtGroup() == 0)
+			{
+				if (std::find(ungrouped.begin(), ungrouped.end(), unit) == ungrouped.end())
+				{
+					ungrouped.push_back(unit);
+				}
+			}
+		}
+		if (!ungrouped.empty())
+		{
+			_save->getPathfinding()->removePreview();
+			_battleGame->rtSetSelection(ungrouped);
+			_battleGame->playUnitResponseSound(ungrouped.front(), 0);
+			if (_game->isRightClick(action, true))
+			{
+				_map->getCamera()->centerOnPosition(ungrouped.front()->getPosition());
+			}
+		}
+	}
+	else
+	{
+		rtSelectControlGroup(group, _game->isShiftPressed(true));
+		if (_game->isRightClick(action, true) && _save->getSelectedUnit())
+		{
+			_map->getCamera()->centerOnPosition(_save->getSelectedUnit()->getPosition());
+		}
+	}
+	action->getDetails()->type = SDL_NOEVENT;
+}
+
+/**
+ * Selects all living soldiers of control group 1..10 (or adds them when add is true).
+ * Pressing the same group key again when it is already selected centers the camera on its leader.
+ */
+void BattlescapeState::rtSelectControlGroup(int group, bool add)
+{
+	std::vector<BattleUnit*> groupUnits;
+	for (auto* unit : *_save->getUnits())
+	{
+		if (!unit->isOut() && unit->getFaction() == FACTION_PLAYER && unit->getRtGroup() == group)
+		{
+			groupUnits.push_back(unit);
+		}
+	}
+	if (groupUnits.empty())
+	{
+		return;
+	}
+
+	const std::vector<BattleUnit*> current = _battleGame->tbGetGroup();
+	if (!add && current == groupUnits)
+	{
+		// Already selected: center camera on the group's primary unit
+		_map->getCamera()->centerOnPosition(groupUnits.front()->getPosition());
+		_map->refreshSelectorPosition();
+		return;
+	}
+
+	std::vector<BattleUnit*> next = add ? current : std::vector<BattleUnit*>();
+	for (auto* unit : groupUnits)
+	{
+		if (std::find(next.begin(), next.end(), unit) == next.end())
+		{
+			next.push_back(unit);
+		}
+	}
+	_save->getPathfinding()->removePreview();
+	_battleGame->rtSetSelection(next);
+	_battleGame->playUnitResponseSound(next.front(), 0);
+	rtUpdateGroupBar();
+}
+
+/**
+ * Selects a single soldier clicked via its dot on the group bar (or toggles them in/out with Shift).
+ */
+void BattlescapeState::rtSelectGroupSoldier(BattleUnit* unit, bool toggle)
+{
+	if (!unit || unit->isOut() || unit->getFaction() != FACTION_PLAYER)
+	{
+		return;
+	}
+	if (toggle)
+	{
+		_battleGame->tbToggleInGroup(unit);
+	}
+	else
+	{
+		_save->getPathfinding()->removePreview();
+		_battleGame->rtSetSelection({unit});
+		_map->getCamera()->centerOnPosition(unit->getPosition());
+		_battleGame->playUnitResponseSound(unit, 0);
+	}
+	rtUpdateGroupBar();
+}
+
+/**
+ * Checks whether the mouse event is over any visible HUD control outside the bottom icon bar
+ * (group buttons, visible unit indicators, special action buttons, touch modifiers).
+ * @param action Pointer to an action.
+ * @return True if the mouse is over a visible HUD control.
+ */
+bool BattlescapeState::rtMouseOverHud(Action* action) const
+{
+	const double x = action->getAbsoluteXMouse();
+	const double y = action->getAbsoluteYMouse();
+
+	auto isOver = [&](const Surface* s) -> bool
+	{
+		return s && s->getVisible() && x >= s->getX() && x < s->getX() + s->getWidth() && y >= s->getY() && y < s->getY() + s->getHeight();
+	};
+
+	for (const RtGroupButton* button : _rtGroupButtons)
+	{
+		if (isOver(button))
+		{
+			return true;
+		}
+	}
+	for (const InteractiveSurface* button : _btnVisibleUnit)
+	{
+		if (isOver(button))
+		{
+			return true;
+		}
+	}
+	for (const Surface* button : {(const Surface*)_btnLaunch, (const Surface*)_btnPsi, (const Surface*)_btnSpecial, (const Surface*)_btnSkills,
+								  (const Surface*)_btnCtrl, (const Surface*)_btnAlt, (const Surface*)_btnShift, (const Surface*)_btnRMB, (const Surface*)_btnMMB})
+	{
+		if (isOver(button))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 }

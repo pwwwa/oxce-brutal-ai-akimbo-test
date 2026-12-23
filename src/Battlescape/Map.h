@@ -130,6 +130,19 @@ class Map : public InteractiveSurface
 	bool _showObstacles;
 	bool _showInfoOnCursor;
 	int _oxceFOWColor;
+
+	bool _rtBoxVisible = false;
+	int _rtBoxX1 = 0, _rtBoxY1 = 0, _rtBoxX2 = 0, _rtBoxY2 = 0;
+	std::vector<Position> _rtDrawnTiles;
+	Surface* _rtGroupDigits[10] = {};
+	/// Returns the real-time selection or group marker index for a unit.
+	int rtSelectionMarker(const BattleUnit* unit) const;
+
+	// unit group moveing marker
+	Surface* _rtMarker = nullptr;
+	/// Lazily creates and returns the semi-transparent diamond marker surface used to highlight target tiles during real - time group movement formation.
+	Surface* rtGetMarker();
+
   public:
 	/// Creates a new map at the specified position and size.
 	Map(Game* game, int width, int height, int x, int y, int visibleMapHeight);
@@ -249,6 +262,13 @@ class Map : public InteractiveSurface
 	void enableObstacles();
 	/// Disables obstacle markers.
 	void disableObstacles();
+
+	/// Sets or hides the selection box drawn on the map.
+	void setRtSelectionBox(bool visible, int x1 = 0, int y1 = 0, int x2 = 0, int y2 = 0);
+	/// Sets the tiles drawn for a group move (empty to clear).
+	void setRtDrawnTiles(const std::vector<Position>& tiles);
+	/// Gets the screen position of a unit's center.
+	bool getUnitScreenCenter(const BattleUnit* unit, int& x, int& y) const;
 };
 
 }

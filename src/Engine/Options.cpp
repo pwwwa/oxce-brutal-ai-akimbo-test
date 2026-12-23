@@ -638,6 +638,8 @@ void createAdvancedOptionsOTHER()
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultHWP",         &autoCombatDefaultHWP,         true,  "STR_AUTOCOMBAT_DEFAULT_HWP",         "STR_AUTO"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultMindControl", &autoCombatDefaultMindControl, true,  "STR_AUTOCOMBAT_DEFAULT_MINDCONTROL", "STR_AUTO"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "autoCombatDefaultRemain",      &autoCombatDefaultRemain,      false, "STR_AUTOCOMBAT_DEFAULT_REMAIN",		 "STR_AUTO"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "rtDrawnGroupMove", &rtDrawnGroupMove, false, "STR_RT_DRAWN_GROUP_MOVE", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "rtGroupButtons", &rtGroupButtons, false, "STR_RT_GROUP_BUTTONS", "STR_AKIMBO_OPTIONS"));
 }
 
 void createControlsOTHER()

@@ -197,3 +197,9 @@ en-US:
   # Battlescape scaler hotkeys
   STR_ADD_BATTLE_SCALE: "Increase Battlescape scaler"
   STR_SUB_BATTLE_SCALE: "Decrease Battlescape scaler"
+
+  # Unit group control
+  STR_RT_DRAWN_GROUP_MOVE: "Drawn group moves"
+  STR_RT_DRAWN_GROUP_MOVE_DESC: "Hold the {ALT}Alt + click{ALT} and drag across the map to draw tiles: one unit moves to each drawn tile and any extra units take tiles near them."
+  STR_RT_GROUP_BUTTONS: "Enable group buttons"
+  STR_RT_GROUP_BUTTONS_DESC: "Shows a button for each control group, and one (-) for non groupped units. Dot markers shows unit state. Click a button to select the group." 

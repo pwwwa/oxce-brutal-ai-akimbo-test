@@ -88,6 +88,8 @@ class BattleUnit
 private:
 	static const int SPEC_WEAPON_MAX = 4;
 
+	int _rtGroup = 0; // Control group  1-10 (0 == none)
+	unsigned _hitCount = 0; // // how many times the unit was hurt by damage() (for the control group bar, not saved)
 	UnitFaction _faction, _originalFaction;
 	UnitFaction _killedBy;
 	UnitFaction _spawnUnitFaction = FACTION_HOSTILE;
@@ -245,6 +247,15 @@ public:
 	static void ScriptRegister(ScriptParserBase* parser);
 	/// Init all required data in script using object data.
 	static void ScriptFill(ScriptWorkerBlit* w, const BattleUnit* item, const SavedBattleGame* save, int body_part, int anim_frame, int shade, int burn);
+
+	/// Ends the current step where the unit stands (used when blocked in a group move).
+	void rtAbortStep();
+	/// How many times the unit was hurt by a hit (damage() taking health or adding stun).
+	unsigned getHitCount() const { return _hitCount; }
+	/// The control group the unit is in (1-10, the keys 1-9 and 0), 0 for none.
+	int getRtGroup() const { return _rtGroup; }
+	/// Puts the unit in a control group (0: none).
+	void setRtGroup(int group) { _rtGroup = group; }
 
 	/// Creates a BattleUnit from solder.
 	BattleUnit(const Mod *mod, Soldier *soldier, int depth, const RuleStartingCondition* sc);
