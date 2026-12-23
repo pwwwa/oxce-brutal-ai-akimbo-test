@@ -148,6 +148,10 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 			{
 				_settingsAuto[optionInfo.owner()].push_back(optionInfo);
 			}
+			else if (optionInfo.category() == "STR_AKIMBO_OPTIONS")
+			{
+				_settingsAkimbo[optionInfo.owner()].push_back(optionInfo);
+			}
 		}
 	}
 }
@@ -278,6 +282,17 @@ void OptionsAdvancedState::updateList()
 		row += _settingsAuto[idx].size();
 		_offsetAutoMax = row;
 	}
+	if (_settingsAkimbo[idx].size() > 0)
+	{
+		if (row > -1) {	_lstOptions->addRow(2, "", "");	row++; }
+		_lstOptions->addRow(2, tr("STR_AKIMBO_OPTIONS").c_str(), "");
+		row++;
+		_offsetAkimboMin = row;
+		_lstOptions->setCellColor(_offsetAkimboMin, 0, _colorGroup);
+		addSettings(_settingsAkimbo[idx]);
+		row += _settingsAkimbo[idx].size();
+		_offsetAkimboMax = row;
+	}
 }
 
 /**
@@ -348,6 +363,10 @@ OptionInfo *OptionsAdvancedState::getSetting(size_t sel)
 	else if (selInt > _offsetAutoMin && selInt <= _offsetAutoMax)
 	{
 		return &_settingsAuto[idx][selInt - 1 - _offsetAutoMin];
+	}
+	else if (selInt > _offsetAkimboMin && selInt <= _offsetAkimboMax)
+	{
+		return &_settingsAkimbo[idx][selInt - 1 - _offsetAkimboMin];
 	}
 	else
 	{
