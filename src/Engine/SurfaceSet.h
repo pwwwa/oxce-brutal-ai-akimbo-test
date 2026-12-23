@@ -39,8 +39,13 @@ private:
 	std::vector<Surface> _frames;
 	int _width, _height;
 	int _sharedFrames;
+	int _alpha = 0;
 
 public:
+	// Set alpha blending factor
+	void setAlpha(int alpha);
+	// Get alpha blending factor
+	int getAlpha() const { return _alpha; }
 	/// Crates a surface set with frames of the specified size.
 	SurfaceSet(int width, int height);
 	/// Creates a surface set from an existing one.
