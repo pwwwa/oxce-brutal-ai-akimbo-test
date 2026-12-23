@@ -215,6 +215,11 @@ BattlescapeGame::BattlescapeGame(SavedBattleGame *save, BattlescapeState *parent
  */
 BattlescapeGame::~BattlescapeGame()
 {
+	for (auto* pf : _rtPfPool)
+	{
+		delete pf;
+	}
+
 	for (auto* bs : _states)
 	{
 		delete bs;
@@ -2027,30 +2032,140 @@ void BattlescapeGame::primaryAction(Position pos)
 				getMap()->getWaypoints()->clear();
 			}
 
+			const bool groupFire = _save->isAltPressed(true) && tbGetGroup().size() > 1 && (_currentAction.type == BA_SNAPSHOT || _currentAction.type == BA_AUTOSHOT || _currentAction.type == BA_AIMEDSHOT || _currentAction.type == BA_AKIMBOSHOT || _currentAction.type == BA_THROW);
+
+			const bool wasEmpty = _states.empty();
 			_parentState->getGame()->getCursor()->setVisible(false);
 			_currentAction.cameraPosition = getMap()->getCamera()->getMapOffset();
+
+			if (_currentAction.actor->getDirection() != _save->getTileEngine()->getDirectionTo(_currentAction.actor->getPosition(), pos))
+			{
+				_states.push_back(new UnitTurnBState(this, _currentAction));
+			}
 			_states.push_back(new ProjectileFlyBState(this, _currentAction));
-			statePushFront(new UnitTurnBState(this, _currentAction)); // first of all turn towards the target
+
+			if (groupFire)
+			{
+				const RuleInventory* targetSlot = _currentAction.weapon->getSlot();
+				for (auto* unit : tbGetGroup())
+				{
+					if (!unit || unit == _currentAction.actor || unit->isOut() || unit->getFaction() != _save->getSide())
+					{
+						continue;
+					}
+
+					BattleItem* unitWeapon = nullptr;
+					if (targetSlot)
+					{
+						if (targetSlot->getId() == "STR_RIGHT_HAND")
+						{
+							unitWeapon = unit->getRightHandWeapon();
+						}
+						else if (targetSlot->getId() == "STR_LEFT_HAND")
+						{
+							unitWeapon = unit->getLeftHandWeapon();
+						}
+						else
+						{
+							for (auto* item : *unit->getInventory())
+							{
+								if (item->getSlot() == targetSlot)
+								{
+									unitWeapon = item;
+									break;
+								}
+							}
+						}
+					}
+					if (!unitWeapon)
+					{
+						continue;
+					}
+
+					const RuleItem* rule = unitWeapon->getRules();
+					if (_currentAction.type == BA_THROW)
+					{
+						if (rule->isFixed() || rule->getCostThrow().Time <= 0)
+						{
+							continue;
+						}
+					}
+					else
+					{
+						if (unit->getOriginalFaction() == FACTION_PLAYER && !_parentState->getGame()->getSavedGame()->isResearched(rule->getRequirements()))
+						{
+							continue;
+						}
+						if (!_save->canUseWeapon(unitWeapon, unit, false, _currentAction.type))
+						{
+							continue;
+						}
+						if (rule->isOutOfRange(unit->distance3dToPositionSq(pos)))
+						{
+							continue;
+						}
+						if (_currentAction.type == BA_AKIMBOSHOT)
+						{
+							if (!unit->isAkimbo() || !unit->getOppositeHandWeapon() || unit->getOppositeHandWeapon()->getRules()->isOutOfRange(unit->distance3dToPositionSq(pos)))
+							{
+								continue;
+							}
+						}
+					}
+
+					BattleAction memberAction = _currentAction;
+					memberAction.actor = unit;
+					memberAction.weapon = unitWeapon;
+					memberAction.target = pos;
+					memberAction.waypoints.clear();
+					memberAction.sprayTargeting = false;
+					memberAction.updateTU();
+
+					if (!memberAction.haveTU())
+					{
+						continue;
+					}
+
+					if (unit->getDirection() != _save->getTileEngine()->getDirectionTo(unit->getPosition(), pos))
+					{
+						_states.push_back(new UnitTurnBState(this, memberAction));
+					}
+					_states.push_back(new ProjectileFlyBState(this, memberAction));
+				}
+			}
+
+			if (wasEmpty && !_states.empty())
+			{
+				_states.front()->init();
+			}
 		}
 	}
 	else
 	{
-		_currentAction.actor = _save->getSelectedUnit();
-		BattleUnit *unit = _save->selectUnit(pos);
-		if (unit && unit == _save->getSelectedUnit() && (unit->getVisible() || _debugPlay))
+		BattleUnit* unit = _save->selectUnit(pos);
+		bool isShiftPressed = _save->isShiftPressed(true);
+		const bool clickedBigUnitSelfStep = (unit && unit == _save->getSelectedUnit() && unit->isBigUnit() && pos != unit->getPosition());
+		if (unit && !clickedBigUnitSelfStep && (unit->getVisible() || _debugPlay) && unit->getFaction() == _save->getSide())
 		{
-			playUnitResponseSound(unit, 3); // "annoyed" sound
-		}
-		if (unit && unit != _save->getSelectedUnit() && (unit->getVisible() || _debugPlay))
-		{
-		//  -= select unit =-
-			if (unit->getFaction() == _save->getSide())
+			if (isShiftPressed && unit != _save->getSelectedUnit())
 			{
-				_save->setSelectedUnit(unit);
-				_parentState->updateSoldierInfo();
+				tbToggleInGroup(unit);
+				return;
+			}
+			if (unit == _save->getSelectedUnit())
+			{
+				if (tbGetGroup().size() > 1)
+				{
+					_save->getPathfinding()->removePreview();
+					rtSetSelection({unit});
+				}
+				playUnitResponseSound(unit, 3); // "annoyed" sound
+			}
+			else
+			{
+				_save->getPathfinding()->removePreview();
 				cancelCurrentAction();
-				setupCursor();
-				_currentAction.actor = unit;
+				rtSetSelection({unit});
 				playUnitResponseSound(unit, 0); // "select unit" sound
 			}
 		}
@@ -2058,7 +2173,26 @@ void BattlescapeGame::primaryAction(Position pos)
 		{
 			bool isCtrlPressed = Options::strafe && _save->isCtrlPressed(true);
 			bool isAltPressed = Options::strafe && _save->isAltPressed(true);
-			bool isShiftPressed = _save->isShiftPressed(true);
+			//bool isShiftPressed = _save->isShiftPressed(true);
+			const std::vector<BattleUnit*> group = tbGetGroup();
+			if (group.size() > 1)
+			{
+				const bool groupRun = isCtrlPressed && _save->getSelectedUnit()->getArmor()->allowsRunning(_save->getSelectedUnit()->isSmallUnit());
+				const bool groupSneak = !groupRun && isAltPressed && _save->getSelectedUnit()->getArmor()->allowsSneaking(_save->getSelectedUnit()->isSmallUnit());
+				if (bPreviewed && (_currentAction.target != pos ||
+								   _save->getPathfinding()->isModifierCtrlUsed() != isCtrlPressed ||
+								   _save->getPathfinding()->isModifierAltUsed() != isAltPressed))
+				{
+					_save->getPathfinding()->removePreview();
+				}
+				_currentAction.target = pos;
+				if (tbGroupMove(group, pos, groupRun, groupSneak, bPreviewed))
+				{
+					return;
+				}
+			}
+
+
 			if (bPreviewed && (
 				_currentAction.target != pos ||
 				_save->getPathfinding()->isModifierCtrlUsed() != isCtrlPressed ||
@@ -2122,6 +2256,23 @@ void BattlescapeGame::primaryAction(Position pos)
  */
 void BattlescapeGame::secondaryAction(Position pos)
 {
+
+	const std::vector<BattleUnit*> group = tbGetGroup();
+	if (group.size() > 1)
+	{
+		for (auto* unit : group)
+		{
+			if (!unit || unit->isOut() || unit->getPosition() == pos)
+				continue;
+			BattleAction turn;
+			turn.actor = unit;
+			turn.target = pos;
+			turn.type = BA_TURN;
+			turn.strafe = Options::strafe && _save->isCtrlPressed(true) && unit->getTurretType() > -1;
+			statePushBack(new UnitTurnBState(this, turn));
+		}
+		return;
+	}
 	//  -= turn to or open door =-
 	_currentAction.target = pos;
 	_currentAction.actor = _save->getSelectedUnit();
@@ -3588,5 +3739,994 @@ bool BattlescapeGame::getPanicHandled() const
 		return true;
 	return _playerPanicHandled;
 }
+
+
+namespace
+{
+
+void addFootprint(const BattleUnit* unit, const Position& pos, std::vector<Position>& tiles)
+{
+	const int size = unit->isBigUnit() ? 2 : 1;
+	for (int dx = 0; dx < size; ++dx)
+	{
+		for (int dy = 0; dy < size; ++dy)
+		{
+			tiles.push_back(pos + Position(dx, dy, 0));
+		}
+	}
+}
+
+bool overlapsTiles(const BattleUnit* unit, const Position& pos, const std::vector<Position>& tiles)
+{
+	const int size = unit->isBigUnit() ? 2 : 1;
+	for (int dx = 0; dx < size; ++dx)
+	{
+		for (int dy = 0; dy < size; ++dy)
+		{
+			if (std::find(tiles.begin(), tiles.end(), pos + Position(dx, dy, 0)) != tiles.end())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool rtCanSelect(const BattleUnit* unit)
+{
+	return unit && !unit->isOut() && unit->getFaction() == FACTION_PLAYER && unit->isSelectable(FACTION_PLAYER, false, false);
+}
+
+} // namespace
+
+Pathfinding* BattlescapeGame::rtAcquirePathfinding()
+{
+	if (!_rtPfPool.empty())
+	{
+		Pathfinding* pf = _rtPfPool.back();
+		_rtPfPool.pop_back();
+		return pf;
+	}
+	return new Pathfinding(_save);
+}
+
+void BattlescapeGame::rtReleasePathfinding(Pathfinding* pf)
+{
+	if (pf)
+	{
+		pf->abortPath();
+		_rtPfPool.push_back(pf);
+	}
+}
+
+bool BattlescapeGame::rtIsStepClaimed(const BattleUnit* unit, const Position& destination) const
+{
+	if (!_groupWalkers)
+	{
+		return false;
+	}
+	std::vector<Position> claimed;
+	for (const auto* walker : *_groupWalkers)
+	{
+		const BattleUnit* other = walker->getWalkingUnit();
+		if (other != unit && !other->isOut() && (other->getStatus() == STATUS_WALKING || other->getStatus() == STATUS_FLYING))
+		{
+			addFootprint(other, other->getDestination(), claimed);
+		}
+	}
+	return !claimed.empty() && overlapsTiles(unit, destination, claimed);
+}
+
+bool BattlescapeGame::rtIsMakingWay(const BattleUnit* unit) const
+{
+	if (_tbMovingGroup.empty() && !_groupWalkers)
+	{
+		return false;
+	}
+
+	if (!unit || unit->isOut() || unit == _tbPathBlocker || std::find(_tbMovingGroup.begin(), _tbMovingGroup.end(), unit) == _tbMovingGroup.end())
+	{
+		return false;
+	}
+	// Боец без очков движения или энергии не сможет уступить дорогу
+	if (unit->getTimeUnits() < 4 || unit->getEnergy() <= 0)
+	{
+		return false;
+	}
+	if (_groupWalkers)
+	{
+		for (const auto* walker : *_groupWalkers)
+		{
+			if (walker->getWalkingUnit() == unit)
+			{
+				return !walker->groupDone();
+			}
+		}
+		return false;
+	}
+	return true;
+}
+
+bool BattlescapeGame::tbWillMoveOn(const BattleUnit* waiting, const BattleUnit* blocker) const
+{
+	if (!_groupWalkers)
+	{
+		return false;
+	}
+	std::vector<const BattleUnit*> seen = {waiting};
+	while (blocker)
+	{
+		if (std::find(seen.begin(), seen.end(), blocker) != seen.end())
+		{
+			return false; // waiting for each other
+		}
+		seen.push_back(blocker);
+		const UnitWalkBState* walker = nullptr;
+		for (const auto* other : *_groupWalkers)
+		{
+			if (other->getWalkingUnit() == blocker && !other->groupDone())
+			{
+				walker = other;
+				break;
+			}
+		}
+		if (!walker)
+		{
+			return false; // not walking (any more)
+		}
+		blocker = walker->groupBlockedBy();
+	}
+	return true;
+}
+
+Position BattlescapeGame::rtGroundTarget(const BattleUnit* unit, Position target) const
+{
+	if (unit->getMovementType() == MT_FLY)
+	{
+		return target;
+	}
+	while (target.z > 0)
+	{
+		const Tile* tile = _save->getTile(target);
+		if (!tile || !tile->hasNoFloor(_save) || !_save->getTile(target - Position(0, 0, 1)))
+		{
+			break;
+		}
+		target.z--;
+	}
+	return target;
+}
+
+bool BattlescapeGame::rtBigUnitFits(const BattleUnit* unit, Position pos, BattleActionMove moveType) const
+{
+	if (pos == unit->getPosition())
+	{
+		return true;
+	}
+	std::vector<Position> footprint;
+	addFootprint(unit, pos, footprint);
+	for (const auto& p : footprint)
+	{
+		if (!_save->getTile(p))
+		{
+			return false;
+		}
+	}
+	const Pathfinding* pf = _save->getPathfinding();
+	for (int dir = 0; dir < 8; ++dir)
+	{
+		Position vector;
+		Pathfinding::directionToVector(dir, &vector);
+		const Position from = pos - vector;
+		if (!_save->getTile(from))
+		{
+			continue;
+		}
+		const PathfindingStep step = pf->getTUCost(from, dir, unit, nullptr, moveType);
+		if (step.cost.time != Pathfinding::INVALID_MOVE_COST && step.pos == pos)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool BattlescapeGame::rtNearestBigUnitSpot(const BattleUnit* unit, Position target, BattleActionMove moveType, Position& result) const
+{
+	if (rtBigUnitFits(unit, target, moveType))
+	{
+		result = target;
+		return true;
+	}
+	const int maxDistance = 3;
+	struct Spot
+	{
+		Position pos;
+		int gap;
+		int centre;
+	};
+	std::vector<Spot> spots;
+	for (int dx = -maxDistance - 1; dx <= maxDistance; ++dx)
+	{
+		for (int dy = -maxDistance - 1; dy <= maxDistance; ++dy)
+		{
+			const Position pos = target + Position(dx, dy, 0);
+			const int gapX = std::max(0, std::max(pos.x - target.x, target.x - (pos.x + 1)));
+			const int gapY = std::max(0, std::max(pos.y - target.y, target.y - (pos.y + 1)));
+			const int gap = std::max(gapX, gapY);
+			if (gap > maxDistance || (dx == 0 && dy == 0))
+			{
+				continue;
+			}
+			const int cx = 2 * pos.x + 1 - 2 * target.x;
+			const int cy = 2 * pos.y + 1 - 2 * target.y;
+			spots.push_back({pos, gap, cx * cx + cy * cy});
+		}
+	}
+	std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b)
+					 { return a.gap != b.gap ? a.gap < b.gap : a.centre < b.centre; });
+	for (const auto& spot : spots)
+	{
+		if (rtBigUnitFits(unit, spot.pos, moveType))
+		{
+			result = spot.pos;
+			return true;
+		}
+	}
+	return false;
+}
+
+std::vector<Position> BattlescapeGame::rtTilesAroundTarget(const BattleUnit* unit, Position target, BattleActionMove moveType) const
+{
+	const int maxSteps = 6;
+	const size_t maxTiles = 120;
+	const Pathfinding* pf = _save->getPathfinding();
+	target = rtGroundTarget(unit, target);
+	if (unit->isBigUnit() && !rtNearestBigUnitSpot(unit, target, moveType, target))
+	{
+		return {};
+	}
+
+	struct Found
+	{
+		Position pos;
+		int steps;
+	};
+	std::vector<Found> found;
+	found.push_back({target, 0});
+	for (size_t i = 0; i < found.size() && found.size() < maxTiles; ++i)
+	{
+		const Found current = found[i];
+		if (current.steps >= maxSteps)
+		{
+			continue;
+		}
+		for (int dir = 0; dir <= Pathfinding::DIR_DOWN; ++dir)
+		{
+			const PathfindingStep step = pf->getTUCost(current.pos, dir, unit, nullptr, moveType);
+			if (step.cost.time == Pathfinding::INVALID_MOVE_COST || !_save->getTile(step.pos) || step.pos == current.pos)
+			{
+				continue;
+			}
+			const int back = dir < Pathfinding::DIR_UP ? (dir + 4) % 8 : (dir == Pathfinding::DIR_UP ? Pathfinding::DIR_DOWN : Pathfinding::DIR_UP);
+			const PathfindingStep stepBack = pf->getTUCost(step.pos, back, unit, nullptr, moveType);
+			if (stepBack.cost.time == Pathfinding::INVALID_MOVE_COST || stepBack.pos != current.pos)
+			{
+				continue;
+			}
+			bool known = false;
+			for (const auto& f : found)
+			{
+				if (f.pos == step.pos)
+				{
+					known = true;
+					break;
+				}
+			}
+			if (!known)
+			{
+				found.push_back({step.pos, current.steps + 1});
+			}
+		}
+	}
+
+	std::stable_sort(found.begin(), found.end(), [&](const Found& a, const Found& b)
+					 {
+		if (a.steps != b.steps)
+		{
+			return a.steps < b.steps;
+		}
+		return Position::distanceSq(a.pos, target) < Position::distanceSq(b.pos, target); });
+	std::vector<Position> tiles;
+	tiles.reserve(found.size());
+	for (const auto& f : found)
+	{
+		tiles.push_back(f.pos);
+	}
+	return tiles;
+}
+
+std::vector<Position> BattlescapeGame::rtTilesAroundLine(const BattleUnit* unit, const std::vector<Position>& line, BattleActionMove moveType) const
+{
+	const int maxSteps = 4;
+	const size_t maxTiles = 120 + 16 * line.size();
+	const Pathfinding* pf = _save->getPathfinding();
+	std::vector<bool> known(_save->getMapSizeXYZ(), false);
+	struct Found
+	{
+		Position pos;
+		int steps;
+	};
+	std::vector<Found> found;
+	for (const auto& pos : line)
+	{
+		const Position ground = rtGroundTarget(unit, pos);
+		if (_save->getTile(ground) && !known[_save->getTileIndex(ground)])
+		{
+			known[_save->getTileIndex(ground)] = true;
+			found.push_back({ground, 0});
+		}
+	}
+	for (size_t i = 0; i < found.size() && found.size() < maxTiles; ++i)
+	{
+		const Found current = found[i];
+		if (current.steps >= maxSteps)
+		{
+			continue;
+		}
+		for (int dir = 0; dir <= Pathfinding::DIR_DOWN; ++dir)
+		{
+			const PathfindingStep step = pf->getTUCost(current.pos, dir, unit, nullptr, moveType);
+			if (step.cost.time == Pathfinding::INVALID_MOVE_COST || !_save->getTile(step.pos) || step.pos == current.pos || known[_save->getTileIndex(step.pos)])
+			{
+				continue;
+			}
+			const int back = dir < Pathfinding::DIR_UP ? (dir + 4) % 8 : (dir == Pathfinding::DIR_UP ? Pathfinding::DIR_DOWN : Pathfinding::DIR_UP);
+			const PathfindingStep stepBack = pf->getTUCost(step.pos, back, unit, nullptr, moveType);
+			if (stepBack.cost.time == Pathfinding::INVALID_MOVE_COST || stepBack.pos != current.pos)
+			{
+				continue;
+			}
+			known[_save->getTileIndex(step.pos)] = true;
+			found.push_back({step.pos, current.steps + 1});
+		}
+	}
+	std::vector<Position> tiles;
+	tiles.reserve(found.size());
+	for (const auto& f : found)
+	{
+		tiles.push_back(f.pos);
+	}
+	return tiles;
+}
+
+bool BattlescapeGame::rtFindDestination(BattleUnit* unit, Position target, BattleActionMove moveType, const std::vector<Position>& taken, Position& result, int& pathSteps)
+{
+	Pathfinding* pf = _save->getPathfinding();
+	pathSteps = -1;
+	const std::vector<Position> candidates = rtTilesAroundTarget(unit, target, moveType);
+	for (const auto& candidate : candidates)
+	{
+		if (overlapsTiles(unit, candidate, taken))
+		{
+			continue;
+		}
+		if (candidate == unit->getPosition())
+		{
+			result = candidate;
+			pathSteps = 0;
+			return true;
+		}
+		pf->calculate(unit, candidate, moveType);
+		if (pf->getStartDirection() != -1)
+		{
+			pathSteps = (int)pf->getPath().size();
+			pf->abortPath();
+			result = candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
+void BattlescapeGame::rtSetSelection(const std::vector<BattleUnit*>& units)
+{
+	_rtSelection.clear();
+	for (auto* unit : units)
+	{
+		if (rtCanSelect(unit) && std::find(_rtSelection.begin(), _rtSelection.end(), unit) == _rtSelection.end())
+		{
+			_rtSelection.push_back(unit);
+		}
+	}
+
+	BattleUnit* primary = _rtSelection.empty() ? nullptr : _rtSelection.front();
+	if (_save->getSelectedUnit() != primary)
+	{
+		if (_states.empty())
+		{
+			cancelCurrentAction();
+		}
+		_save->setSelectedUnit(primary);
+		_currentAction.actor = primary;
+	}
+	_parentState->updateSoldierInfo();
+	if (primary && _states.empty())
+	{
+		setupCursor();
+	}
+}
+
+void BattlescapeGame::rtToggleSelection(BattleUnit* unit)
+{
+	std::vector<BattleUnit*> units = _rtSelection;
+	auto it = std::find(units.begin(), units.end(), unit);
+	if (it != units.end())
+	{
+		units.erase(it);
+	}
+	else
+	{
+		units.push_back(unit);
+	}
+	rtSetSelection(units);
+}
+
+bool BattlescapeGame::rtIsSelected(const BattleUnit* unit) const
+{
+	return std::find(_rtSelection.begin(), _rtSelection.end(), unit) != _rtSelection.end();
+}
+
+void BattlescapeGame::rtPruneSelection()
+{
+	std::vector<BattleUnit*> units;
+	bool changed = false;
+	for (auto* unit : _rtSelection)
+	{
+		if (unit->isOut() || unit->getFaction() != FACTION_PLAYER)
+		{
+			changed = true;
+		}
+		else
+		{
+			units.push_back(unit);
+		}
+	}
+	if (changed)
+	{
+		rtSetSelection(units);
+	}
+}
+
+std::vector<BattleUnit*> BattlescapeGame::tbGetGroup() const
+{
+	std::vector<BattleUnit*> group;
+	BattleUnit* selected = _save->getSelectedUnit();
+	if (!selected)
+	{
+		return group;
+	}
+	group.push_back(selected);
+	if (std::find(_rtSelection.begin(), _rtSelection.end(), selected) != _rtSelection.end())
+	{
+		for (auto* unit : _rtSelection)
+		{
+			if (unit != selected && rtCanSelect(unit))
+			{
+				group.push_back(unit);
+			}
+		}
+	}
+	return group;
+}
+
+bool BattlescapeGame::tbToggleInGroup(BattleUnit* unit)
+{
+	if (!rtCanSelect(unit))
+	{
+		return false;
+	}
+	std::vector<BattleUnit*> group = tbGetGroup();
+	auto it = std::find(group.begin(), group.end(), unit);
+	if (it != group.end())
+	{
+		if (group.size() < 2)
+		{
+			return false;
+		}
+		group.erase(it);
+	}
+	else
+	{
+		group.push_back(unit);
+	}
+	_save->getPathfinding()->removePreview();
+	rtSetSelection(group);
+	playUnitResponseSound(group.front(), 0);
+	return true;
+}
+
+bool BattlescapeGame::tbGroupMove(const std::vector<BattleUnit*>& units, Position target, bool run, bool sneak, bool preview)
+{
+	if (!_save->getTile(target))
+	{
+		return false;
+	}
+	std::vector<BattleUnit*> ordered(units);
+	std::stable_sort(ordered.begin(), ordered.end(), [](const BattleUnit* a, const BattleUnit* b)
+					 { return a && b && a->isBigUnit() && !b->isBigUnit(); });
+
+	std::vector<Position> taken;
+	std::vector<BattleAction> moves;
+	bool anchored = false;
+	tbSetMovingGroup(std::vector<const BattleUnit*>(ordered.begin(), ordered.end()));
+	for (auto* unit : ordered)
+	{
+		if (!rtCanSelect(unit))
+		{
+			continue;
+		}
+		BattleAction move;
+		move.actor = unit;
+		move.type = BA_WALK;
+		move.run = run && unit->getArmor()->allowsRunning(unit->isSmallUnit());
+		move.sneak = !move.run && sneak && unit->getArmor()->allowsSneaking(unit->isSmallUnit());
+		move.ignoreSpottedEnemies = true;
+
+		Position destination;
+		int pathSteps = -1;
+		if (!rtFindDestination(unit, target, move.getMoveType(), taken, destination, pathSteps))
+		{
+			continue;
+		}
+		addFootprint(unit, destination, taken);
+		if (!anchored)
+		{
+			anchored = true;
+			target = destination;
+		}
+		if (destination != unit->getPosition())
+		{
+			move.target = destination;
+			moves.push_back(move);
+		}
+	}
+	return tbStartGroupMove(moves, target, preview);
+}
+
+bool BattlescapeGame::tbLineMove(const std::vector<BattleUnit*>& units, const std::vector<Position>& tiles, bool run)
+{
+	if (tiles.size() < 2)
+	{
+		return false;
+	}
+	_save->getPathfinding()->removePreview();
+
+	std::vector<Position> line;
+	for (const auto& pos : tiles)
+	{
+		if (_save->getTile(pos) && std::find(line.begin(), line.end(), pos) == line.end())
+		{
+			line.push_back(pos);
+		}
+	}
+	std::vector<BattleUnit*> group;
+	for (auto* unit : units)
+	{
+		if (rtCanSelect(unit) && std::find(group.begin(), group.end(), unit) == group.end())
+		{
+			group.push_back(unit);
+		}
+	}
+	if (group.empty() || line.size() < 2)
+	{
+		return false;
+	}
+
+	tbSetMovingGroup(std::vector<const BattleUnit*>(group.begin(), group.end()));
+
+	double centerX = 0, centerY = 0;
+	for (const auto* unit : group)
+	{
+		const double half = unit->isBigUnit() ? 0.5 : 0.0;
+		centerX += unit->getPosition().x + half;
+		centerY += unit->getPosition().y + half;
+	}
+	centerX /= group.size();
+	centerY /= group.size();
+
+	const Position& lineStart = line.front();
+	const double alongX = line.back().x - lineStart.x, alongY = line.back().y - lineStart.y;
+	double backX = -alongY, backY = alongX;
+	const Position& lineMiddle = line[line.size() / 2];
+	const double side = backX * (centerX - lineMiddle.x) + backY * (centerY - lineMiddle.y);
+	const bool useSide = std::abs(side) >= 0.5;
+	if (side < 0)
+	{
+		backX = -backX;
+		backY = -backY;
+	}
+
+	std::vector<Position> slots;
+	if (line.size() > group.size())
+	{
+		for (size_t i = 0; i < group.size(); ++i)
+		{
+			slots.push_back(line[(size_t)std::lround((double)i * (line.size() - 1) / (group.size() - 1))]);
+		}
+	}
+	else
+	{
+		slots = line;
+	}
+
+	auto distanceToLineSq = [&](const Position& pos, Position* nearest)
+	{
+		int best = -1;
+		for (const auto& tile : line)
+		{
+			const int d = Position::distanceSq(pos, tile);
+			if (best < 0 || d < best)
+			{
+				best = d;
+				if (nearest)
+				{
+					*nearest = tile;
+				}
+			}
+		}
+		return best;
+	};
+
+	std::vector<std::pair<int, BattleUnit*> > byDistance;
+	for (auto* unit : group)
+	{
+		byDistance.push_back({distanceToLineSq(unit->getPosition(), nullptr), unit});
+	}
+	std::stable_sort(byDistance.begin(), byDistance.end(), [](const std::pair<int, BattleUnit*>& a, const std::pair<int, BattleUnit*>& b)
+					 { return a.first < b.first; });
+	std::vector<BattleUnit*> lineUnits, extras;
+	for (const auto& entry : byDistance)
+	{
+		(lineUnits.size() < slots.size() ? lineUnits : extras).push_back(entry.second);
+	}
+	auto alongLine = [&](const BattleUnit* unit)
+	{
+		return (unit->getPosition().x - lineStart.x) * alongX + (unit->getPosition().y - lineStart.y) * alongY;
+	};
+	std::stable_sort(lineUnits.begin(), lineUnits.end(), [&](const BattleUnit* a, const BattleUnit* b)
+					 { return alongLine(a) < alongLine(b); });
+
+	std::vector<Position> taken;
+	std::vector<BattleAction> moves;
+	auto moveTypeOf = [&](const BattleUnit* unit)
+	{
+		return (run && unit->getArmor()->allowsRunning(unit->isSmallUnit())) ? BAM_RUN : BAM_NORMAL;
+	};
+	auto addMove = [&](BattleUnit* unit, Position destination, BattleActionMove moveType)
+	{
+		addFootprint(unit, destination, taken);
+		if (destination != unit->getPosition())
+		{
+			BattleAction move;
+			move.actor = unit;
+			move.type = BA_WALK;
+			move.target = destination;
+			move.run = (moveType == BAM_RUN);
+			move.ignoreSpottedEnemies = true;
+			moves.push_back(move);
+		}
+	};
+
+	std::vector<size_t> sequence;
+	for (size_t i = 0; i < lineUnits.size(); ++i)
+	{
+		sequence.push_back(i);
+	}
+	std::stable_sort(sequence.begin(), sequence.end(), [&](size_t a, size_t b)
+					 { return lineUnits[a]->isBigUnit() && !lineUnits[b]->isBigUnit(); });
+	std::vector<bool> done(lineUnits.size(), false);
+	for (size_t i : sequence)
+	{
+		BattleUnit* unit = lineUnits[i];
+		const Position slot = slots[i];
+		const BattleActionMove moveType = moveTypeOf(unit);
+		done[i] = true;
+		std::vector<Position> takenHere = taken;
+		if (unit->isSmallUnit())
+		{
+			for (size_t j = 0; j < lineUnits.size(); ++j)
+			{
+				if (!done[j] && lineUnits[j]->isSmallUnit())
+				{
+					takenHere.push_back(slots[j]);
+				}
+			}
+		}
+		Position destination;
+		int pathSteps = -1;
+		if (rtFindDestination(unit, slot, moveType, takenHere, destination, pathSteps))
+		{
+			addMove(unit, destination, moveType);
+		}
+	}
+
+	Pathfinding* pf = _save->getPathfinding();
+	for (auto* unit : extras)
+	{
+		const BattleActionMove moveType = moveTypeOf(unit);
+		struct Candidate
+		{
+			Position pos;
+			Position nearest;
+			int inFront;
+			int lineDistSq;
+			int startDistSq;
+		};
+		std::vector<Candidate> candidates;
+		for (const auto& pos : rtTilesAroundLine(unit, line, moveType))
+		{
+			Candidate candidate;
+			candidate.pos = pos;
+			candidate.lineDistSq = distanceToLineSq(pos, &candidate.nearest);
+			const double bx = useSide ? backX : centerX - candidate.nearest.x;
+			const double by = useSide ? backY : centerY - candidate.nearest.y;
+			const double depth = (pos.x - candidate.nearest.x) * bx + (pos.y - candidate.nearest.y) * by;
+			candidate.inFront = depth > 0 ? 0 : 1;
+			candidate.startDistSq = Position::distanceSq(pos, unit->getPosition());
+			candidates.push_back(candidate);
+		}
+		std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b)
+						 { return std::tie(a.inFront, a.lineDistSq, a.startDistSq) < std::tie(b.inFront, b.lineDistSq, b.startDistSq); });
+
+		int attempts = 0;
+		for (const auto& candidate : candidates)
+		{
+			if (overlapsTiles(unit, candidate.pos, taken))
+			{
+				continue;
+			}
+			if (candidate.pos == unit->getPosition())
+			{
+				addMove(unit, candidate.pos, moveType);
+				break;
+			}
+			if (++attempts > 30)
+			{
+				break;
+			}
+			pf->calculate(unit, candidate.pos, moveType);
+			if (pf->getStartDirection() != -1)
+			{
+				pf->abortPath();
+				addMove(unit, candidate.pos, moveType);
+				break;
+			}
+		}
+	}
+
+	return tbStartGroupMove(moves, tiles.back(), false);
+}
+bool BattlescapeGame::tbStartGroupMove(std::vector<BattleAction>& moves, Position target, bool preview)
+{
+	_tbMovingGroup.clear();
+	if (moves.empty())
+	{
+		return false;
+	}
+	for (const auto& move : moves)
+	{
+		_tbMovingGroup.push_back(move.actor);
+	}
+	if (preview)
+	{
+		const BattleAction* shown = &moves.front();
+		for (const auto& move : moves)
+		{
+			if (move.actor == _save->getSelectedUnit())
+			{
+				shown = &move;
+				break;
+			}
+		}
+		Pathfinding* pf = _save->getPathfinding();
+		pf->calculate(shown->actor, shown->target, shown->getMoveType());
+		if (pf->previewPath())
+		{
+			for (const auto& move : moves)
+			{
+				if (&move == shown)
+				{
+					continue;
+				}
+				auto* other = new Pathfinding(_save);
+				other->calculate(move.actor, move.target, move.getMoveType());
+				other->previewPath();
+				pf->addLinkedPreview(other);
+			}
+			_tbMovingGroup.clear();
+			return true;
+		}
+		pf->removePreview();
+		pf->abortPath();
+	}
+	_save->getPathfinding()->removePreview();
+	_save->getPathfinding()->clearAllPreviewMarkers();
+	_tbMovingGroup.clear();
+	BattleAction action;
+	action.actor = _save->getSelectedUnit();
+	action.type = BA_WALK;
+	action.target = target;
+	getMap()->setCursorType(CT_NONE);
+	_parentState->getGame()->getCursor()->setVisible(false);
+	statePushBack(new GroupWalkBState(this, action, moves));
+	playUnitResponseSound(moves.front().actor, 1);
+	return true;
+}
+
+int BattlescapeGame::rtTryReload(BattleUnit* unit, BattleItem* weapon, BattleActionType type, bool dryRun)
+{
+	if (!weapon || !weapon->isWeaponWithAmmo() || weapon->getOwner() != unit)
+	{
+		return 2;
+	}
+	const RuleItem* ruleWeapon = weapon->getRules();
+	const RuleItemAction* conf = type != BA_NONE ? weapon->getActionConf(type) : nullptr;
+	const int neededSlot = conf ? conf->ammoSlot : -1;
+
+	BattleItem* best = nullptr;
+	int bestSlot = -1, bestCost = 0;
+	bool bestSame = false;
+	auto consider = [&](const std::vector<BattleItem*>& items)
+	{
+		for (auto* item : items)
+		{
+			if (item == weapon || item->isAmmo())
+			{
+				continue;
+			}
+			const int slot = ruleWeapon->getSlotForAmmo(item->getRules());
+			if (slot == -1 || (neededSlot != -1 && slot != neededSlot) || !weapon->needsAmmoForSlot(slot))
+			{
+				continue;
+			}
+			const BattleItem* loaded = weapon->getAmmoForSlot(slot);
+			if (loaded && loaded->getAmmoQuantity() != 0)
+			{
+				continue;
+			}
+			int cost = ruleWeapon->getTULoad(slot);
+			if (Mod::EXTENDED_ITEM_RELOAD_COST && weapon->getSlot() && (!item->getSlot() || item->getSlot()->getType() != INV_HAND))
+			{
+				cost += item->getMoveToCost(weapon->getSlot());
+			}
+			const bool same = false;
+			if (!best || (same && !bestSame) || (same == bestSame && cost < bestCost))
+			{
+				best = item;
+				bestSlot = slot;
+				bestCost = cost;
+				bestSame = same;
+			}
+		}
+	};
+	consider(*unit->getInventory());
+	if (!best && unit->getTile())
+	{
+		consider(*unit->getTile()->getInventory());
+	}
+	if (!best)
+	{
+		return 2;
+	}
+	if (unit->getTimeUnits() < bestCost)
+	{
+		return bestCost <= unit->getBaseStats()->tu ? 1 : 2;
+	}
+	if (dryRun)
+	{
+		return 0;
+	}
+	const bool fromFloor = best->getTile() != nullptr;
+	unit->spendTimeUnits(bestCost);
+	BattleItem* old = weapon->setAmmoForSlot(bestSlot, best);
+	if (old)
+	{
+		_save->removeItem(old);
+	}
+	int sound = best->getRules()->getReloadSound();
+	if (sound == Mod::NO_SOUND)
+	{
+		sound = ruleWeapon->getReloadSound();
+	}
+	if (sound == Mod::NO_SOUND)
+	{
+		sound = Mod::ITEM_RELOAD;
+	}
+	getMod()->getSoundByDepth(_save->getDepth(), sound)->play(-1, getMap()->getSoundAngle(unit->getPosition()));
+	if (fromFloor)
+	{
+		getMap()->invalidate();
+	}
+	if (_save->getSelectedUnit() == unit)
+	{
+		_parentState->updateSoldierInfo(false);
+	}
+	return 0;
+}
+
+bool BattlescapeGame::reloadSelected()
+{
+	const std::vector<BattleUnit*> units = tbGetGroup();
+	bool any = false;
+	for (auto* unit : units)
+	{
+		if (!unit || unit->isOut() || unit->getFaction() != FACTION_PLAYER)
+		{
+			continue;
+		}
+		for (auto* weapon : {unit->getRightHandWeapon(), unit->getLeftHandWeapon()})
+		{
+			if (!weapon || !weapon->isWeaponWithAmmo())
+			{
+				continue;
+			}
+			if (rtTryReload(unit, weapon, BA_NONE) == 0)
+			{
+				any = true;
+			}
+		}
+	}
+	return any;
+}
+
+bool BattlescapeGame::rtCanKneel(const BattleUnit* unit) const
+{
+	return unit->getArmor()->allowsKneeling(unit->getType() == "SOLDIER") && !unit->isFloating();
+}
+
+void BattlescapeGame::groupKneel()
+{
+	const std::vector<BattleUnit*> group = tbGetGroup();
+	bool any = false, allKneeling = true;
+	for (const auto* unit : group)
+	{
+		if (!unit->isOut() && rtCanKneel(unit))
+		{
+			any = true;
+			allKneeling = allKneeling && unit->isKneeled();
+		}
+	}
+	if (!any)
+	{
+		return;
+	}
+	for (auto* unit : group)
+	{
+		if (unit->isOut() || !rtCanKneel(unit) || unit->isKneeled() != allKneeling)
+		{
+			continue;
+		}
+		const int tu = unit->getKneelChangeCost();
+		if (unit->getTimeUnits() < tu)
+		{
+			continue;
+		}
+		if (!(!unit->isKneeled() && _save->getKneelReserved()) && !checkReservedTU(unit, tu, 0, true))
+		{
+			continue;
+		}
+		kneel(unit);
+	}
+}
+
+void BattlescapeGame::tbGroupZeroTus()
+{
+	for (auto* unit : tbGetGroup())
+	{
+		unit->clearTimeUnits();
+	}
+}
+
 
 }

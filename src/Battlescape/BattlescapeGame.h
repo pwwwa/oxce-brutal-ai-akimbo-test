@@ -40,6 +40,7 @@ class Mod;
 class InfoboxOKState;
 class SoldierDiary;
 class RuleSkill;
+class UnitWalkBState;
 
 struct BattleActionCost : RuleItemUseCost
 {
@@ -160,7 +161,23 @@ private:
 	std::vector<InfoboxOKState*> _infoboxQueue;
 	/// Shows the infoboxes in the queue (if any).
 	void showInfoBoxQueue();
-public:
+
+	std::vector<BattleUnit*> _rtSelection;
+	std::vector<Pathfinding*> _rtPfPool;
+	std::vector<UnitWalkBState*>* _groupWalkers = nullptr;
+	std::vector<const BattleUnit*> _tbMovingGroup;
+	const BattleUnit* _tbPathBlocker = nullptr;
+
+	Position rtGroundTarget(const BattleUnit* unit, Position target) const;
+	bool rtBigUnitFits(const BattleUnit* unit, Position pos, BattleActionMove moveType) const;
+	bool rtNearestBigUnitSpot(const BattleUnit* unit, Position target, BattleActionMove moveType, Position& result) const;
+	std::vector<Position> rtTilesAroundTarget(const BattleUnit* unit, Position target, BattleActionMove moveType) const;
+	std::vector<Position> rtTilesAroundLine(const BattleUnit* unit, const std::vector<Position>& line, BattleActionMove moveType) const;
+	bool rtFindDestination(BattleUnit* unit, Position target, BattleActionMove moveType, const std::vector<Position>& taken, Position& result, int& pathSteps);
+	bool tbStartGroupMove(std::vector<BattleAction>& moves, Position target, bool preview);
+	bool rtCanKneel(const BattleUnit* unit) const;
+
+  public:
 	/// is debug mode enabled in the battlescape?
 	static bool _debugPlay;
 
@@ -300,6 +317,28 @@ public:
 	void setNextUnitToSelect(BattleUnit *unit);
 	/// Returns which unit the AI wanted to select next
 	BattleUnit *getNextUnitToSelect();
+
+	Pathfinding* rtAcquirePathfinding();
+	void rtReleasePathfinding(Pathfinding* pf);
+	bool rtIsStepClaimed(const BattleUnit* unit, const Position& destination) const;
+	bool rtIsMakingWay(const BattleUnit* unit) const;
+	void setGroupWalkers(std::vector<UnitWalkBState*>* walkers) { _groupWalkers = walkers; }
+	void tbSetMovingGroup(const std::vector<const BattleUnit*>& units) { _tbMovingGroup = units; }
+	void tbSetPathBlocker(const BattleUnit* unit) { _tbPathBlocker = unit; }
+	bool tbWillMoveOn(const BattleUnit* waiting, const BattleUnit* blocker) const;
+
+	void rtSetSelection(const std::vector<BattleUnit*>& units);
+	void rtToggleSelection(BattleUnit* unit);
+	bool rtIsSelected(const BattleUnit* unit) const;
+	void rtPruneSelection();
+	std::vector<BattleUnit*> tbGetGroup() const;
+	bool tbToggleInGroup(BattleUnit* unit);
+	bool tbGroupMove(const std::vector<BattleUnit*>& units, Position target, bool run = false, bool sneak = false, bool preview = false);
+	bool tbLineMove(const std::vector<BattleUnit*>& units, const std::vector<Position>& tiles, bool run = false);
+	int rtTryReload(BattleUnit* unit, BattleItem* weapon, BattleActionType type = BA_NONE, bool dryRun = false);
+	bool reloadSelected();
+	void groupKneel();
+	void tbGroupZeroTus();
 };
 
 }
