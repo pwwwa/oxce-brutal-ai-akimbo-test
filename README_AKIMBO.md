@@ -134,6 +134,10 @@ Options:
 Perform one big single explosion instead of default OXC blasting serie for terrain.
 Locates at Options->Advanced->BOXCE->Battlescape->Single big boom.
 
+7) Overall BattleScape rescale and separated zoom battleview via hotkeys
+Adjustable hotkeys (Options -> Control -> BOXCE -> [Increase Battlescape scaler ("=" by default), Decrease Battlescape scaler("-" by default)])
+Push hotkey - change battle view scale (zoom), push ctrl + hotkey - Overall BattleScape rescale (battle view and UI).
+
 
 /*************************\
 * Item ruleset properties *
