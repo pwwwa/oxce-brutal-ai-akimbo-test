@@ -5063,14 +5063,14 @@ int TileEngine::calculatePierceParabolaVoxel(Position origin, Position target, b
  * @param voxel The voxel to trace down.
  * @return z coord of "ground".
  */
-int TileEngine::castedShade(Position voxel)
+int TileEngine::castedShade(Position voxel, BattleUnit* excludeUnit)
 {
 	int zstart = voxel.z;
 	Position tmpCoord = voxel.toTile();
-	Tile *t = _save->getTile(tmpCoord);
-	while (t && t->isVoid() && !t->getUnit())
+	Tile* t = _save->getTile(tmpCoord);
+	while (t && t->isVoid() && (!t->getUnit() || t->getUnit() == excludeUnit))
 	{
-		zstart = tmpCoord.z* 24;
+		zstart = tmpCoord.z * 24;
 		--tmpCoord.z;
 		t = _save->getTile(tmpCoord);
 	}
@@ -5079,10 +5079,11 @@ int TileEngine::castedShade(Position voxel)
 	int z;
 
 	voxelCheckFlush();
-	for (z = zstart; z>0; z--)
+	for (z = zstart; z > 0; z--)
 	{
 		tmpVoxel.z = z;
-		if (voxelCheck(tmpVoxel, 0) != V_EMPTY) break;
+		if (voxelCheck(tmpVoxel, excludeUnit, false) != V_EMPTY)
+			break;
 	}
 	return z;
 }

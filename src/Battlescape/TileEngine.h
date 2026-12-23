@@ -271,7 +271,7 @@ public:
 	/// Adjust target position inside tile based on its type and visibility
 	Position adjustTargetVoxelFromTileType(Position *originVoxel, Tile *targetTile, BattleUnit *excludeUnit, bool rememberObstacles);
 	/// Calculates the z voxel for shadows.
-	int castedShade(Position voxel);
+	int castedShade(Position voxel, BattleUnit* excludeUnit = nullptr);
 	/// Checks the visibility of a given voxel.
 	bool isVoxelVisible(Position voxel);
 	/// Checks what type of voxel occupies this space.

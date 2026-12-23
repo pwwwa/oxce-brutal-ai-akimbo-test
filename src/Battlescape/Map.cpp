@@ -945,8 +945,6 @@ void Map::drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Posit
  */
 void Map::drawTerrain(Surface *surface)
 {
-	moveStrays();
-
 	if (Options::oxceFOW)
 		_save->updateVisibleTiles();
 
