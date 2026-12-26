@@ -96,9 +96,9 @@ protected:
 	/// Resizes the surface.
 	void resize(int width, int height);
 public:
-	// Set alpha blending factor for surface (0 - 99)
+	/// Set alpha blending factor for surface (0 - 99)
 	void setAlpha(int alpha) { _alpha = static_cast<Uint8>(std::max(0, std::min(99, alpha))); }
-	// Get alpha blending factor for surface
+	/// Get alpha blending factor for surface
 	int getAlpha() const { return _alpha; }
 
 	/// Default empty surface.
@@ -487,9 +487,13 @@ public:
 	{
 		return _buffer;
 	}
-	// Get Alpha blending factor
-	int getAlpha() const { return _alpha; }
 
+	/// Get Alpha blending factor
+	int getAlpha() const { return _alpha; }
+	/// Set alpha blending factor for surface (0 - 99)
+	void setAlpha(int alpha) { _alpha = static_cast<Uint8>(std::max(0, std::min(99, alpha))); }
+
+	/// Get Palette
 	const SDL_Color* getPalette() const { return _palette; }
 };
 
