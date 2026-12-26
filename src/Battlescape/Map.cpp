@@ -458,7 +458,14 @@ void Map::draw()
 	{
 		if (!p)
 			return;
-		Tile* pt = _save->getTile(p->getPosition(0).toTile());
+
+		Position tilePos(p->getPosition(0).toTile());
+		if (tilePos.z >= _save->getMapSizeZ())
+		{ // pwWWa: clamp Z coord to prevent camera junp over the map during barabola projectile journey
+			tilePos.z = _save->getMapSizeZ() - 1;
+		}
+
+		Tile* pt = _save->getTile(tilePos); //_save->getTile(p->getPosition(0).toTile());
 		if (_save->getSide() == FACTION_PLAYER || (pt && pt->getVisible()))
 		{
 			_projectileInFOV = true;
@@ -1127,7 +1134,7 @@ void Map::drawTerrain(Surface *surface)
 		bulletLowZ /= 24;
 		bulletHighX /= 16;
 		bulletHighY /= 16;
-		bulletHighZ /= 24;
+		bulletHighZ = Clamp(bulletHighZ / 24, 0, _save->getMapSizeZ() - 1); // /= 24;
 
 		_camera->convertVoxelToScreen(lead->getPosition(), &bulletPositionScreen);
 

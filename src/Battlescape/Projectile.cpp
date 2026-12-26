@@ -1098,8 +1098,15 @@ bool Projectile::move()
 	{
 		_position++;
 
-		if (_position == _trajectory.size() || _save->getTile(getPosition().toTile()) == 0)
+		if (_position == _trajectory.size())
 		{
+			_position--;
+			return false;
+		}
+
+		const Position tilePos = getPosition().toTile();
+		if (_save->getTile(tilePos) == 0 && tilePos.z < _save->getMapSizeZ())
+		{ // pWWWa: allow to build parabolic trajectory higher then map height
 			_position--;
 			return false;
 		}
@@ -1120,7 +1127,7 @@ bool Projectile::move()
 
 		_distance += TileEngine::trajectoryStepSize(_trajectory, _position);
 
-		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW)
+		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW && tilePos.z < _save->getMapSizeZ())
 		{
 			addVaporCloud();
 		}
@@ -1195,8 +1202,8 @@ BattleItem* Projectile::getItem() const
  * Skips to the end of the trajectory.
  */
 void Projectile::skipTrajectory()
-{
-	while (move() && _save->getTileEngine()->voxelCheck(getPosition(), _action.actor) == V_EMPTY)
+{	// pWWWa: let skip it only for empty space (nesseary for pierce and hiarc over mapZ handling)
+	while (move() && _save->getTileEngine()->voxelCheck(getPosition(), _action.actor, false, false, 0, true) == V_EMPTY)
 		;
 }
 

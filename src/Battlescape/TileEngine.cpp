@@ -3873,7 +3873,6 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 
 						toRemove.clear();
 						if (bu && (!Options::noMultiHitHE || std::find(hittedVictims.begin(), hittedVictims.end(), bu) == hittedVictims.end()))
-
 						{
 							Position hitPos = Position(0, 0, 0);
 
@@ -4851,7 +4850,7 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
  * @param excludeAllBut [Optional] The only unit to be considered for ray hits.
  * @return the objectnumber(0-3) or unit(4) or out of map (5) or -1(hit nothing).
  */
-VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible)
+VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, bool allowAboveMap)
 {
 	VoxelType result;
 	bool excludeAllUnits = false;
@@ -4868,7 +4867,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 				trajectory->push_back(point);
 			}
 
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMap);
 			if (result != V_EMPTY)
 			{
 				if (trajectory)
@@ -4882,7 +4881,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 		[&](Position point)
 		{
 			//check for xy diagonal intermediate voxel step
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMap);
 			if (result != V_EMPTY)
 			{
 				if (trajectory != 0)
@@ -4984,12 +4983,12 @@ int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool st
 				//remove end point of previous trajectory part, because next one will add this point again
 				trajectory->pop_back();
 			}
-			result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit);
+			result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit, nullptr, false, true);
 			if (result != V_EMPTY)
 			{
 				if (!storeTrajectory && trajectory)
 				{
-					result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit); //pick the INSIDE position of impact
+					result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit, nullptr, false, true); //pick the INSIDE position of impact
 				}
 				return true;
 			}
@@ -5039,13 +5038,13 @@ int TileEngine::calculatePierceParabolaVoxel(Position origin, Position target, b
 			// remove end point of previous trajectory part, because next one will add this point again
 			trajectory->pop_back();
 		}
-		result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit);
+		result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit, nullptr, false, true);
 
 		if (result == V_OUTOFBOUNDS)
 		{
 			if (!storeTrajectory && trajectory)
 			{
-				result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit); // pick the INSIDE position of impact
+				result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit, nullptr, false, true); // pick the INSIDE position of impact
 			}
 
 			return true; // false
@@ -5065,8 +5064,9 @@ int TileEngine::calculatePierceParabolaVoxel(Position origin, Position target, b
  */
 int TileEngine::castedShade(Position voxel, BattleUnit* excludeUnit)
 {
-	int zstart = voxel.z;
-	Position tmpCoord = voxel.toTile();
+	const int maxMapZ = _save->getMapSizeZ() * 24 - 1;
+	int zstart = std::min<int>(voxel.z, maxMapZ);
+	Position tmpCoord (voxel.x / 16, voxel.y / 16, zstart / 24); // voxel.toTile();
 	Tile* t = _save->getTile(tmpCoord);
 	while (t && t->isVoid() && (!t->getUnit() || t->getUnit() == excludeUnit))
 	{
@@ -5125,13 +5125,24 @@ bool TileEngine::isVoxelVisible(Position voxel)
  * @param excludeAllBut If set, the only unit to be considered for ray hits.
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1 (hit nothing).
  */
-VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut)
+VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool allowAboveMap)
 {
 	if (voxel.x < 0 || voxel.y < 0 || voxel.z < 0) //preliminary out of map
 	{
 		return V_OUTOFBOUNDS;
 	}
 	Position pos = voxel.toTile();
+
+	if (allowAboveMap && pos.z >= _save->getMapSizeZ())
+	{	// pWWWa: parabola trajectory balistics hack. todo: need to check highest tile for floor presence ?
+		if (pos.x >=0 && pos.x < _save->getMapSizeX() &&
+			pos.y >= 0 && pos.y < _save->getMapSizeY())
+		{
+			return V_EMPTY;
+		}
+		return V_OUTOFBOUNDS;
+	}
+
 	Tile *tile, *tileBelow;
 	if (_cacheTilePos == pos)
 	{
