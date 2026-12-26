@@ -474,7 +474,6 @@
     <ClCompile Include="Battlescape\UnitWalkBState.cpp" />
     <ClCompile Include="Battlescape\Particle.cpp" />
     <ClCompile Include="Battlescape\WarningMessage.cpp" />
-    <ClCompile Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.cpp" />
     <ClCompile Include="Engine\Action.cpp" />
     <ClCompile Include="Engine\AdlibMusic.cpp" />
     <ClCompile Include="Engine\Adlib\adlplayer.cpp" />
@@ -578,7 +577,6 @@
     <ClCompile Include="Interface\NumberText.cpp" />
     <ClCompile Include="Interface\ProgressBar.cpp" />
     <ClCompile Include="Interface\RtButton.cpp">
-      <DeploymentContent Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</DeploymentContent>
     </ClCompile>
     <ClCompile Include="Interface\ScrollBar.cpp" />
     <ClCompile Include="Interface\Slider.cpp" />
@@ -959,7 +957,6 @@
     <ClInclude Include="Battlescape\UnitWalkBState.h" />
     <ClInclude Include="Battlescape\Particle.h" />
     <ClInclude Include="Battlescape\WarningMessage.h" />
-    <ClInclude Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.h" />
     <ClInclude Include="Engine\Action.h" />
     <ClInclude Include="Engine\AdlibMusic.h" />
     <ClInclude Include="Engine\Adlib\adlplayer.h" />
@@ -1078,7 +1075,6 @@
     <ClInclude Include="Interface\NumberText.h" />
     <ClInclude Include="Interface\ProgressBar.h" />
     <ClInclude Include="Interface\RtButton.h">
-      <DeploymentContent Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</DeploymentContent>
     </ClInclude>
     <ClInclude Include="Interface\ScrollBar.h" />
     <ClInclude Include="Interface\Slider.h" />

@@ -594,9 +594,6 @@
     <ClCompile Include="Engine\Zoom.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\Zoom.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
     <ClCompile Include="Engine\Scalers\hq2x.cpp">
       <Filter>Engine\Scalers</Filter>
     </ClCompile>
@@ -608,9 +605,6 @@
     </ClCompile>
     <ClCompile Include="Engine\Scalers\init.cpp">
       <Filter>Engine\Scalers</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine\Zoom.cpp">
-      <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Engine\Scalers\scale2x.cpp">
       <Filter>Engine\Scalers</Filter>
@@ -1233,7 +1227,6 @@
     <ClCompile Include="Basescape\SoldierVoiceState.cpp">
       <Filter>Basescape</Filter>
     </ClCompile>
-    <ClCompile Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.cpp" />
     <ClCompile Include="Interface\RtButton.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -1839,9 +1832,6 @@
     <ClInclude Include="Engine\Zoom.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\Zoom.h">
-      <Filter>Engine</Filter>
-    </ClInclude>
     <ClInclude Include="Engine\Scalers\scalebit.h">
       <Filter>Engine\Scalers</Filter>
     </ClInclude>
@@ -1856,9 +1846,6 @@
     </ClInclude>
     <ClInclude Include="Engine\Scalers\hqx.h">
       <Filter>Engine\Scalers</Filter>
-    </ClInclude>
-    <ClInclude Include="Engine\Zoom.h">
-      <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Savegame\SerializationHelper.h">
       <Filter>Savegame</Filter>
@@ -2722,7 +2709,6 @@
     <ClInclude Include="Basescape\SoldierVoiceState.h">
       <Filter>Basescape</Filter>
     </ClInclude>
-    <ClInclude Include="C:\git-diff\oxce_rts\src\Battlescape\RtButton.h" />
     <ClInclude Include="Interface\RtButton.h" />
   </ItemGroup>
   <ItemGroup>
