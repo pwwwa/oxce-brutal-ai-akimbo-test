@@ -887,6 +887,7 @@ void BattlescapeState::init()
 		_btnReserveAimed->setGroup(&_reserve);
 		_btnReserveAuto->setGroup(&_reserve);
 	}
+	_battleGame->rtSyncSelection();
 	_txtTooltip->setText("");
 	_btnReserveKneel->toggle(_save->getKneelReserved());
 	_battleGame->setKneelReserved(_save->getKneelReserved());
@@ -1196,6 +1197,12 @@ void BattlescapeState::mapRelease(Action* action)
 			}
 			if (!picked.empty())
 			{
+				auto it = std::find(picked.begin(), picked.end(), _save->getSelectedUnit());
+				if (it != picked.end())
+				{
+					std::rotate(picked.begin(), it, it + 1);
+				}
+
 				_save->getPathfinding()->removePreview();
 				_battleGame->rtSetSelection(picked);
 				_battleGame->playUnitResponseSound(picked.front(), 0);
@@ -1537,7 +1544,7 @@ void BattlescapeState::btnNextStopRClick(Action *)
 			_battleGame->cancelAllActions();
 			_battleGame->getCurrentAction()->actor = candidate;
 			_battleGame->setupCursor();
-
+			_battleGame->rtSyncSelection();
 			_map->refreshSelectorPosition();
 		}
 	}
@@ -1574,6 +1581,7 @@ void BattlescapeState::selectNextPlayerUnit(bool checkReselect, bool setReselect
 		_battleGame->cancelAllActions();
 		_battleGame->getCurrentAction()->actor = unit;
 		_battleGame->setupCursor();
+		_battleGame->rtSyncSelection();
 	}
 }
 
@@ -1593,6 +1601,7 @@ void BattlescapeState::selectPreviousPlayerUnit(bool checkReselect, bool setRese
 		_battleGame->cancelAllActions();
 		_battleGame->getCurrentAction()->actor = unit;
 		_battleGame->setupCursor();
+		_battleGame->rtSyncSelection();
 	}
 }
 
@@ -5358,6 +5367,14 @@ void BattlescapeState::rtUpdateGroupBar()
 		btn->onMouseClick((ActionHandler)&BattlescapeState::rtGroupButtonClick, SDL_BUTTON_RIGHT);
 		add(btn);
 		_rtGroupButtons.push_back(btn);
+
+		// Replace _txtTooltip to the end of surface list for overlapping group icons
+		auto it = std::find(_surfaces.begin(), _surfaces.end(), _txtTooltip);
+		if (it != _surfaces.end())
+		{
+			_surfaces.erase(it);
+			_surfaces.push_back(_txtTooltip);
+		}
 	}
 
 	const bool blink = ((_save->getAnimFrame() / 2) % 2) == 0;
