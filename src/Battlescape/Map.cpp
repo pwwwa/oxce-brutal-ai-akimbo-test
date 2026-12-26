@@ -2445,6 +2445,7 @@ void Map::drawTerrain(Surface *surface)
 					offset.y -= 2;
 				}
 				Surface* sprite = marker < 0 || !_save->isAltPressed(true) ? _altArrow : _rtGroupDigits[marker % 10];
+				sprite->blitNShade(surface, screenPosition.x + offset.x + (_spriteWidth / 2) - (sprite->getWidth() / 2), screenPosition.y + offset.y - sprite->getHeight() + getArrowBobForFrame(_animFrame), unit == selectedUnit ? arrowShade : arrowShade + 2);
 			}
 		}
 	}
