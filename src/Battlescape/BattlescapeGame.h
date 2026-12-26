@@ -339,6 +339,7 @@ private:
 	bool reloadSelected();
 	void groupKneel();
 	void tbGroupZeroTus();
+	void rtSyncSelection();
 };
 
 }

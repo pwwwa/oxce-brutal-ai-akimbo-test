@@ -2173,7 +2173,6 @@ void BattlescapeGame::primaryAction(Position pos)
 		{
 			bool isCtrlPressed = Options::strafe && _save->isCtrlPressed(true);
 			bool isAltPressed = Options::strafe && _save->isAltPressed(true);
-			//bool isShiftPressed = _save->isShiftPressed(true);
 			const std::vector<BattleUnit*> group = tbGetGroup();
 			if (group.size() > 1)
 			{
@@ -2256,10 +2255,10 @@ void BattlescapeGame::primaryAction(Position pos)
  */
 void BattlescapeGame::secondaryAction(Position pos)
 {
-
 	const std::vector<BattleUnit*> group = tbGetGroup();
 	if (group.size() > 1)
 	{
+		// 1. let turn all group to target tile
 		for (auto* unit : group)
 		{
 			if (!unit || unit->isOut() || unit->getPosition() == pos)
@@ -2270,6 +2269,68 @@ void BattlescapeGame::secondaryAction(Position pos)
 			turn.type = BA_TURN;
 			turn.strafe = Options::strafe && _save->isCtrlPressed(true) && unit->getTurretType() > -1;
 			statePushBack(new UnitTurnBState(this, turn));
+		}
+
+		// 2. If target tile has door and any group unit looks to that door - let open it
+		auto hasDoorAt = [&](const Position& p, TilePart part) -> bool
+		{
+			Tile* t = _save->getTile(p);
+			return t && (t->isDoor(part) || t->isUfoDoor(part));
+		};
+
+		if (_save->isShiftPressed(true))
+		{
+			const bool doorN = hasDoorAt(pos, O_NORTHWALL);
+			const bool doorW = hasDoorAt(pos, O_WESTWALL);
+			const bool doorS = hasDoorAt(pos + Position(0, 1, 0), O_NORTHWALL);
+			const bool doorE = hasDoorAt(pos + Position(1, 0, 0), O_WESTWALL);
+			const bool doorObj = hasDoorAt(pos, O_OBJECT);
+
+			if (doorN || doorW || doorS || doorE || doorObj)
+			{
+				for (auto* unit : group)
+				{
+					if (!unit || unit->isOut() || unit->isBigUnit())
+						continue;
+					const Position uPos = unit->getPosition();
+					if (uPos.z != pos.z || Position::distance2dSq(uPos, pos) > 2)
+						continue;
+
+					const int curDir = unit->getDirection();
+					bool facingDoor = false;
+
+					if (uPos == pos)
+					{
+						facingDoor = (doorN && curDir == 0) || (doorE && curDir == 2) ||
+									 (doorS && curDir == 4) || (doorW && curDir == 6);
+					}
+					else
+					{
+						const int dirToPos = _save->getTileEngine()->getDirectionTo(uPos, pos);
+						if (curDir == dirToPos)
+						{
+							facingDoor =
+								(doorN && uPos == pos + Position(0, -1, 0)) ||
+								(doorW && uPos == pos + Position(-1, 0, 0)) ||
+								(doorS && uPos == pos + Position(0, 1, 0)) ||
+								(doorE && uPos == pos + Position(1, 0, 0)) ||
+								(dirToPos % 2 == 1) || doorObj;
+						}
+					}
+
+					if (facingDoor)
+					{
+						Position dirVec;
+						Pathfinding::directionToVector(curDir, &dirVec);
+						BattleAction openAct;
+						openAct.actor = unit;
+						openAct.target = uPos + dirVec;
+						openAct.type = BA_NONE; // Do not turn, just open door
+						statePushBack(new UnitTurnBState(this, openAct));
+						break;
+					}
+				}
+			}
 		}
 		return;
 	}
@@ -4728,5 +4789,17 @@ void BattlescapeGame::tbGroupZeroTus()
 	}
 }
 
+void BattlescapeGame::rtSyncSelection()
+{
+	BattleUnit* unit = _save->getSelectedUnit();
+	if (rtCanSelect(unit) && !rtIsSelected(unit))
+	{
+		rtSetSelection({unit});
+	}
+	else if (!unit)
+	{
+		_rtSelection.clear();
+	}
+}
 
 }
