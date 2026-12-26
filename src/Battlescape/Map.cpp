@@ -1016,9 +1016,9 @@ void Map::drawTerrain(Surface *surface)
 			int shadeBoost = (diffZ <= 24) ? 2 : 1;
 			if (Options::floatUnitBobNShade == 4 && unit->isFloating() && unit->getArmor()->canFloatBob())
 			{
-				const int bob = getArrowBobForFrame((_animFrame + unit->getId()) * (unit->isSmallUnit() ? 0.5 : 0.45));
-				radius = std::max(6 * size, radius + (bob + 1));
-				shadeBoost = bob + 1; // std::max(1, shadeBoost + (bob - 1));
+				const int bob = getArrowBobForFrame((_animFrame + unit->getId()) * (unit->isSmallUnit() ? 0.5 : 0.45)) + 1;
+				radius = std::max(6 * size, radius + bob);
+				shadeBoost = bob; // std::max(1, shadeBoost + (bob - 1));
 			}
 			_floaterShadows.push_back({unit, Position(centerVoxel.x, centerVoxel.y, groundZ), unit->getPosition(), groundZ / Position::TileZ, shadeBoost, radius});
 		}
@@ -2409,7 +2409,7 @@ void Map::drawTerrain(Surface *surface)
 	auto* selectedUnit = _save->getSelectedUnit();
 
 	if (selectedUnit && (_save->getSide() == FACTION_PLAYER || _save->getDebugMode()) && selectedUnit->getPosition().z <= _camera->getViewLevel())
-	{
+	{	// pWWWa: draw arrow on selected unit
 		_camera->convertMapToScreen(selectedUnit->getPosition(), &screenPosition);
 		screenPosition += _camera->getMapOffset();
 		Position offset = calculateWalkingOffset(selectedUnit).ScreenOffset;
@@ -3600,12 +3600,14 @@ void Map::drawTileShadow(Surface* surface, const Tile* tile, const Position& map
 		return;
 	}
 
+	const int tileCenterVx = mapPosition.x * Position::TileXY + 8;
+	const int tileCenterVy = mapPosition.y * Position::TileXY + 8;
 	int tileSurfaceZ = mapPosition.z * Position::TileZ - tile->getTerrainLevel();
 	if (tile->getMapData(O_OBJECT))
 	{
 		const int objTopZ = _save->getTileEngine()->castedShade(
-			Position(mapPosition.x * Position::TileXY + 8, mapPosition.y * Position::TileXY + 8, mapPosition.z * Position::TileZ + Position::TileZ - 1),
-			nullptr);
+			Position(tileCenterVx, tileCenterVy, mapPosition.z * Position::TileZ + Position::TileZ - 1), nullptr);
+
 		if (objTopZ > tileSurfaceZ)
 		{
 			tileSurfaceZ = objTopZ;
@@ -3619,8 +3621,6 @@ void Map::drawTileShadow(Surface* surface, const Tile* tile, const Position& map
 	const int levelOffset = mapPosition.z * Position::TileZ - tileSurfaceZ;
 	const int tileCx = screenPosition.x + _spriteWidth / 2;
 	const int tileCy = screenPosition.y + _spriteHeight - _spriteWidth / 4 + levelOffset;
-	const int tileCenterVx = mapPosition.x * Position::TileXY + 8;
-	const int tileCenterVy = mapPosition.y * Position::TileXY + 8;
 
 	struct ActiveShadow
 	{
@@ -3635,6 +3635,9 @@ void Map::drawTileShadow(Surface* surface, const Tile* tile, const Position& map
 			break;
 		const int casterVoxelZ = sh.casterTile.z * Position::TileZ + sh.caster->getFloatHeight();
 		if (tileSurfaceZ > casterVoxelZ + 4 || casterVoxelZ - tileSurfaceZ > 120)
+			continue;
+
+		if (sh.shadowVoxel.z > tileSurfaceZ + 8)
 			continue;
 
 		const int maxRange = sh.radiusVoxels + 12;
