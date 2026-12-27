@@ -518,7 +518,7 @@ bool ProjectileFlyBState::createNewProjectile()
 		const bool isAkimbo = (_action.type == BA_AKIMBOSHOT);
 
 		struct WeaponSet
-		{
+		{	// Akimbo: collect proper weapon and ammo into solid set for each hand 
 			BattleItem* weapon;
 			BattleItem* &ammo;
 		};
@@ -598,12 +598,12 @@ void ProjectileFlyBState::think()
 {
 	_parent->getSave()->getBattleState()->clearMouseScrollingState();
 	if (_group.empty())
-	{
+	{ // pWWWa: No projectiles - let check can unit shoot one more time
 		bool hasFloor = _action.actor->haveNoFloorBelow() == false;
 		bool unitCanFly = _action.actor->getMovementType() == MT_FLY;
 
 		if (hasMoreShots() && !_action.actor->isOut() && (hasFloor || unitCanFly))
-		{
+		{	// pWWWa: ready for shot again - let do it
 			createNewProjectile();
 			if (_action.cameraPosition.z != -1)
 			{
@@ -612,7 +612,7 @@ void ProjectileFlyBState::think()
 			}
 		}
 		else
-		{
+		{	// pWWWa: "No honey - no money"
 			if (_action.cameraPosition.z != -1 && _action.waypoints.size() <= 1)
 			{
 				_parent->getMap()->getCamera()->setMapOffset(_action.cameraPosition);
@@ -931,6 +931,7 @@ bool ProjectileFlyBState::spawnGunShot(BattleAction& gunAction, BattleItem* gunA
  * @param gunAmmo ammo from current weapon.
  * @param aimVoxel ref to aiming position.
  */
+
 void ProjectileFlyBState::traceGunPellets(BattleAction& gunAction, BattleItem* gunAmmo, const Position& aimVoxel)
 {
 	if (!gunAmmo)
@@ -948,9 +949,10 @@ void ProjectileFlyBState::traceGunPellets(BattleAction& gunAction, BattleItem* g
 	const int behaviorType = gunAmmo->getRules()->getShotgunBehaviorType();
 	const int spread = gunAmmo->getRules()->getShotgunSpread();
 	const int choke = gunAction.weapon->getRules()->getShotgunChoke();
+	const bool isArcing = gunAction.weapon->getArcingShot(gunAction.type);
 
 	Position target = aimVoxel;
-	if (behaviorType == 1 && !_group.empty())
+	if (!isArcing && behaviorType == 1 && !_group.empty())
 	{
 		const Position leadImpact = _group.back().projectile->getPosition();
 		if (leadImpact != _parent->getSave()->getTileEngine()->getOriginVoxel(gunAction, _parent->getSave()->getTile(_origin)))
@@ -959,30 +961,24 @@ void ProjectileFlyBState::traceGunPellets(BattleAction& gunAction, BattleItem* g
 		}
 	}
 
-	gunAction.autoShotCounter = std::max(2, gunAction.autoShotCounter);
+	gunAction.autoShotCounter = std::max(2, gunAction.autoShotCounter); // do not check other pellets for valididty again
 
 	for (int i = 1; i < pellets; ++i)
 	{
 		Projectile* proj = new Projectile(_parent->getMod(), _parent->getSave(), gunAction, _origin, target, gunAmmo);
-		int impact = V_EMPTY;
-		if (behaviorType == 1)
-		{
-			impact = proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0));
-		}
-		else
-		{
-			impact = proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / 100.0) - i * 5.0 * spread / 100.0));
-		}
 		/** /
 		if (impact == V_EMPTY)
-		{
-			delete proj;
 			continue;
 		}
 		/**/
+						 ? std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0)
+
+		const int impact = isArcing ? proj->calculateThrow(pelletAcc) : proj->calculateTrajectory(pelletAcc);
 		_group.push_back(GroupRound{proj, impact, gunAction, gunAmmo, false});
 	}
 }
+
+
 
 /**
  * Collect landed (which already hit or will flay away from map) projectiles from the group and pass them
@@ -1025,8 +1021,8 @@ void ProjectileFlyBState::landGroupRound(GroupRound& round)
 	}
 
 	const int power = round.action.weapon->getRules()->getIgnoreAmmoPower()
-						  ? round.action.weapon->getRules()->getPowerBonus(attack) - round.action.weapon->getRules()->getPowerRangeReduction(round.projectile->getDistance())
-						  : ammoRule->getPowerBonus(attack) - ammoRule->getPowerRangeReduction(round.projectile->getDistance());
+					? round.action.weapon->getRules()->getPowerBonus(attack) - round.action.weapon->getRules()->getPowerRangeReduction(round.projectile->getDistance())
+					: ammoRule->getPowerBonus(attack) - ammoRule->getPowerRangeReduction(round.projectile->getDistance());
 
 	int hitSound = ammoRule->getHitSound();
 	int frame = 0;
@@ -1036,7 +1032,7 @@ void ProjectileFlyBState::landGroupRound(GroupRound& round)
 	int delayStep = 1;
 
 	if (isBig)
-	{
+	{	// pWWWa: borrowed ExplosionBState routine part for handling projectiles hits on the fly
 		const int powerForAnimation = ammoRule->getPowerForAnimation() > 0 ? ammoRule->getPowerForAnimation() : power;
 		frame = ammoRule->getHitAnimation() > 0 ? ammoRule->getHitAnimation() : Mod::EXPLOSION_OFFSET;
 
@@ -1072,7 +1068,7 @@ void ProjectileFlyBState::landGroupRound(GroupRound& round)
 
 	int frameDelay = 0;
 	for (int i = 0; i < spawnCount; ++i)
-	{
+	{	// pWWWa: unified loop for direct'n'AoE hit animation routine
 		Position p = at;
 		if (spread > 0)
 		{

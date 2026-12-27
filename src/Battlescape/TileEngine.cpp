@@ -179,19 +179,19 @@ bool calculateParabolaHelper(const Position& origin, const Position& target, dou
 	int z = origin.z;
 	int i = 8;
 
-	while (z > 0)
-	{
+	do
+	{ // pWWWa: loop redux reason - need to pass last invalid trajectory point to PostFunc for tracing'n'handling it
 		x = (int)((double)origin.x + (double)i * cos(te) * sin(fi));
 		y = (int)((double)origin.y + (double)i * sin(te) * sin(fi));
 		z = (int)((double)origin.z + (double)i * cos(fi) - zK * ((double)i - ro / 2.0) * ((double)i - ro / 2.0) + zA);
 
-		if (posFunc(Position(x,y,z)))
+		if (posFunc(Position(x, y, z)))
 		{
 			return true;
 		}
 
 		++i;
-	}
+	} while (z > 0 && z < 2400); // pWWWa: is up to 100 tiles height (z axis) limit enough ? 
 
 	return false;
 }
@@ -3807,7 +3807,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 	std::map<Tile*, int> tilesAffected;
 	std::vector<BattleItem*> toRemove;
 	std::pair<std::map<Tile*, int>::iterator, bool> ret;
-	std::vector<BattleUnit*> hittedVictims;
+	std::vector<BattleUnit*> hittedVictims {};
 
 	if (type->FireBlastCalc)
 	{
@@ -3830,6 +3830,12 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 	}
 
 	Tile *origin = _save->getTile(Position(centetTile));
+
+	if (!origin)
+	{	// pWWWa: prevent attempt to arrange explosion at out of map area (temporary protection for Hi arc trajectory above mapZ hack)
+		return;
+	}
+
 	Tile *dest = nullptr;
 	if (origin->isBigWall()) //pre-calculations for bigwall deflection
 	{
@@ -4848,9 +4854,10 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
  * @param excludeUnit Excludes this unit in the collision detection.
  * @param onlyVisible Skip invisible units? used in FPS view.
  * @param excludeAllBut [Optional] The only unit to be considered for ray hits.
+ * @param allowAboveMapZ [Optional] Allow to calculate trajectory at higher Z axis for proper hi arc aiming
  * @return the objectnumber(0-3) or unit(4) or out of map (5) or -1(hit nothing).
  */
-VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, bool allowAboveMap)
+VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, bool allowAboveMapZ)
 {
 	VoxelType result;
 	bool excludeAllUnits = false;
@@ -4867,7 +4874,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 				trajectory->push_back(point);
 			}
 
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMap);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMapZ);
 			if (result != V_EMPTY)
 			{
 				if (trajectory)
@@ -4881,7 +4888,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 		[&](Position point)
 		{
 			//check for xy diagonal intermediate voxel step
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMap);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, allowAboveMapZ);
 			if (result != V_EMPTY)
 			{
 				if (trajectory != 0)
@@ -4915,12 +4922,10 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 {
 	const bool excludeAllUnits = _save->isBeforeGame() ? true : false; // don't start unit spotting before pre-game inventory stuff (large units on the craftInventory tile will cause a crash if they're "spotted")
 	const int rand = RNG::generate(0, 1) ? -1 : 1;					   // trajectory position shifter for avoiding of passing thru 2 walls corner 
-	calculateLineHelper(origin,target,
 		[&](Position point)
 		{
 			if (storeTrajectory && trajectory)
 			{				
-				trajectory->push_back(point + Position(rand, -rand, 0));
 			}
 			if (voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut) == V_OUTOFBOUNDS)
 			{
@@ -4944,7 +4949,6 @@ VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target,
 			}
 			return false;
 		});
-	return V_OBJECT;
 }
 
 /**
@@ -4972,7 +4976,7 @@ int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool st
 		trajectory->push_back(lastPosition);
 	}
 
-	calculateParabolaHelper(origin, target, curvature, delta,
+	const bool hit = calculateParabolaHelper(origin, target, curvature, delta,
 		[&](Position p)
 		{
 			//passes through this point?
@@ -4997,7 +5001,7 @@ int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool st
 		}
 	);
 
-	return result;
+	return hit ? result : V_OUTOFBOUNDS;
 }
 
 /**
@@ -5013,53 +5017,55 @@ int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool st
  */
 int TileEngine::calculatePierceParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position>* trajectory, BattleUnit* excludeUnit, double curvature, const Position delta)
 {
-	//if (target == origin)
-		//return V_EMPTY; // just in case
+	if (target == origin)
+		return V_EMPTY; // just in case
 
 	int result = V_EMPTY;
+	int firstImpact = V_OUTOFBOUNDS;
 	Position lastPosition = origin;
 	Position nextPosition = lastPosition;
 	const int rand = RNG::generate(0, 1) ? -1 : 1;
 
 	if (storeTrajectory && trajectory)
-	{
-		// init a value for small hack to glue `calculateLineVoxel` into one continuous arc
+	{	// init a value for small hack to glue `calculateLineVoxel` into one continuous arc
 		trajectory->push_back(lastPosition + Position(rand, -rand, 0));
 	}
 
 	calculateParabolaHelper(origin, target, curvature, delta,
-	[&](Position p)
-	{
-		// passes through this point?
-		nextPosition = p;
+							[&](Position p)
+							{
+								nextPosition = p;
 
-		if (storeTrajectory && trajectory)
-		{
-			// remove end point of previous trajectory part, because next one will add this point again
-			trajectory->pop_back();
-		}
-		result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit, nullptr, false, true);
+								if (storeTrajectory && trajectory)
+								{
+									trajectory->pop_back();
+								}
+								result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit, nullptr, false, true);
 
-		if (result == V_OUTOFBOUNDS)
-		{
-			if (!storeTrajectory && trajectory)
-			{
-				result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit, nullptr, false, true); // pick the INSIDE position of impact
-			}
+								if (result != V_EMPTY && result != V_OUTOFBOUNDS && firstImpact == V_OUTOFBOUNDS)
+								{
+									firstImpact = result; // register first hit to something and continue to x-raying
+								}
 
-			return true; // false
-		}
-		lastPosition = nextPosition;
-
-		return false;
-	});
-
-	return result;
+								if (result == V_OUTOFBOUNDS)
+								{
+									if (!storeTrajectory && trajectory)
+									{
+										calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit, nullptr, false, true);
+									}
+									return true;
+								}
+								lastPosition = nextPosition;
+								return false;
+							});
+	// If hit something - return something for avoiding calculateThrow invalidating result, else return V_OUTOFBOUNDS.
+	return (firstImpact != V_OUTOFBOUNDS) ? firstImpact : V_OUTOFBOUNDS;
 }
 
 /**
  * Calculates z "grounded" value for a particular voxel (used for projectile shadow).
  * @param voxel The voxel to trace down.
+ * @param excludeUnit [Optional] Exlude units for raycasting routine (units shades directly by other routine)
  * @return z coord of "ground".
  */
 int TileEngine::castedShade(Position voxel, BattleUnit* excludeUnit)
@@ -5068,6 +5074,7 @@ int TileEngine::castedShade(Position voxel, BattleUnit* excludeUnit)
 	int zstart = std::min<int>(voxel.z, maxMapZ);
 	Position tmpCoord (voxel.x / 16, voxel.y / 16, zstart / 24); // voxel.toTile();
 	Tile* t = _save->getTile(tmpCoord);
+
 	while (t && t->isVoid() && (!t->getUnit() || t->getUnit() == excludeUnit))
 	{
 		zstart = tmpCoord.z * 24;
@@ -5079,7 +5086,7 @@ int TileEngine::castedShade(Position voxel, BattleUnit* excludeUnit)
 	int z;
 
 	voxelCheckFlush();
-	for (z = zstart; z > 0; z--)
+	for (z = zstart; z > 0; --z)
 	{
 		tmpVoxel.z = z;
 		if (voxelCheck(tmpVoxel, excludeUnit, false) != V_EMPTY)
@@ -5123,9 +5130,10 @@ bool TileEngine::isVoxelVisible(Position voxel)
  * @param excludeAllUnits Don't do checks on any unit.
  * @param onlyVisible Whether to consider only visible units.
  * @param excludeAllBut If set, the only unit to be considered for ray hits.
+ * @param allowAboveMapZ [Optional] Allow to calculate trajectory at higher Z axis for proper hi arc aiming
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1 (hit nothing).
  */
-VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool allowAboveMap)
+VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool allowAboveMapZ)
 {
 	if (voxel.x < 0 || voxel.y < 0 || voxel.z < 0) //preliminary out of map
 	{
@@ -5133,7 +5141,7 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 	}
 	Position pos = voxel.toTile();
 
-	if (allowAboveMap && pos.z >= _save->getMapSizeZ())
+	if (allowAboveMapZ && pos.z >= _save->getMapSizeZ())
 	{	// pWWWa: parabola trajectory balistics hack. todo: need to check highest tile for floor presence ?
 		if (pos.x >=0 && pos.x < _save->getMapSizeX() &&
 			pos.y >= 0 && pos.y < _save->getMapSizeY())

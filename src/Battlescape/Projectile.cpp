@@ -577,6 +577,10 @@ int Projectile::calculateThrow(double accuracy)
 		{
 			targets.push_back(targetVoxel);
 		}
+		else
+		{	// pWWWa: allow to aim at top of the targeter
+			targets.push_back(_action.target.toVoxel() + TileEngine::voxelTileCenter);
+		}
 	}
 
 	_distance = 0.0f;
@@ -598,7 +602,7 @@ int Projectile::calculateThrow(double accuracy)
 	while (test == V_OUTOFBOUNDS && tries < 100)
 	{
 		++tries;
-		Position deltas = targetVoxel;
+		Position deltas = targetVoxel, hiArcVoxel = targetVoxel;
 		// apply some accuracy modifiers
 		_trajectory.clear();
 		if (_action.type == BA_THROW)
@@ -608,17 +612,17 @@ int Projectile::calculateThrow(double accuracy)
 		}
 		else
 		{
-			applyAccuracy(originVoxel, &targetVoxel, accuracy, true, false); // arcing shot deviation
+			applyAccuracy(originVoxel, &hiArcVoxel, accuracy, true, false); // arcing shot deviation. pWWWa: do not apply deviation for hiArc targetVoxel during tries too
 			deltas = Position(0, 0, 0);
 		}
 		
 		if (_ammo && _ammo->getRules()->getPierceType())
 		{
-			test = _save->getTileEngine()->calculatePierceParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas);
+			test = _save->getTileEngine()->calculatePierceParabolaVoxel(originVoxel, hiArcVoxel, true, &_trajectory, _action.actor, curvature, deltas);
 		}
 		else
 		{
-			test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas);
+			test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, hiArcVoxel, true, &_trajectory, _action.actor, curvature, deltas);
 		}
 	
 		if (forced)
