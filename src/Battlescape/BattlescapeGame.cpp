@@ -2045,7 +2045,7 @@ void BattlescapeGame::primaryAction(Position pos)
 			_states.push_back(new ProjectileFlyBState(this, _currentAction));
 
 			if (groupFire)
-			{
+			{ // pWWWa: allow to order group 
 				const RuleInventory* targetSlot = _currentAction.weapon->getSlot();
 				for (auto* unit : tbGetGroup())
 				{
@@ -3805,38 +3805,38 @@ bool BattlescapeGame::getPanicHandled() const
 namespace
 {
 
-void addFootprint(const BattleUnit* unit, const Position& pos, std::vector<Position>& tiles)
-{
-	const int size = unit->isBigUnit() ? 2 : 1;
-	for (int dx = 0; dx < size; ++dx)
+	void addFootprint(const BattleUnit* unit, const Position& pos, std::vector<Position>& tiles)
 	{
-		for (int dy = 0; dy < size; ++dy)
+		const int size = unit->isBigUnit() ? 2 : 1;
+		for (int dx = 0; dx < size; ++dx)
 		{
-			tiles.push_back(pos + Position(dx, dy, 0));
-		}
-	}
-}
-
-bool overlapsTiles(const BattleUnit* unit, const Position& pos, const std::vector<Position>& tiles)
-{
-	const int size = unit->isBigUnit() ? 2 : 1;
-	for (int dx = 0; dx < size; ++dx)
-	{
-		for (int dy = 0; dy < size; ++dy)
-		{
-			if (std::find(tiles.begin(), tiles.end(), pos + Position(dx, dy, 0)) != tiles.end())
+			for (int dy = 0; dy < size; ++dy)
 			{
-				return true;
+				tiles.push_back(pos + Position(dx, dy, 0));
 			}
 		}
 	}
-	return false;
-}
 
-bool rtCanSelect(const BattleUnit* unit)
-{
-	return unit && !unit->isOut() && unit->getFaction() == FACTION_PLAYER && unit->isSelectable(FACTION_PLAYER, false, false);
-}
+	bool overlapsTiles(const BattleUnit* unit, const Position& pos, const std::vector<Position>& tiles)
+	{
+		const int size = unit->isBigUnit() ? 2 : 1;
+		for (int dx = 0; dx < size; ++dx)
+		{
+			for (int dy = 0; dy < size; ++dy)
+			{
+				if (std::find(tiles.begin(), tiles.end(), pos + Position(dx, dy, 0)) != tiles.end())
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	bool rtCanSelect(const BattleUnit* unit)
+	{
+		return unit && !unit->isOut() && unit->getFaction() == FACTION_PLAYER && unit->isSelectable(FACTION_PLAYER, false, false);
+	}
 
 } // namespace
 
@@ -3889,9 +3889,9 @@ bool BattlescapeGame::rtIsMakingWay(const BattleUnit* unit) const
 	{
 		return false;
 	}
-	// Боец без очков движения или энергии не сможет уступить дорогу
+	
 	if (unit->getTimeUnits() < 4 || unit->getEnergy() <= 0)
-	{
+	{	// pWWWa: no energy - no way
 		return false;
 	}
 	if (_groupWalkers)

@@ -966,12 +966,9 @@ void ProjectileFlyBState::traceGunPellets(BattleAction& gunAction, BattleItem* g
 	for (int i = 1; i < pellets; ++i)
 	{
 		Projectile* proj = new Projectile(_parent->getMod(), _parent->getSave(), gunAction, _origin, target, gunAmmo);
-		/** /
-		if (impact == V_EMPTY)
-			continue;
-		}
-		/**/
+		double pelletAcc = (behaviorType == 1)
 						 ? std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0)
+						 : std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / 100.0) - i * 5.0 * spread / 100.0);
 
 		const int impact = isArcing ? proj->calculateThrow(pelletAcc) : proj->calculateTrajectory(pelletAcc);
 		_group.push_back(GroupRound{proj, impact, gunAction, gunAmmo, false});

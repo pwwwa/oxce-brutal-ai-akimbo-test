@@ -4920,35 +4920,39 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
  */
 VoxelType TileEngine::calculatePierceLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible)
 {
-	const bool excludeAllUnits = _save->isBeforeGame() ? true : false; // don't start unit spotting before pre-game inventory stuff (large units on the craftInventory tile will cause a crash if they're "spotted")
-	const int rand = RNG::generate(0, 1) ? -1 : 1;					   // trajectory position shifter for avoiding of passing thru 2 walls corner 
-		[&](Position point)
+	const int rand = RNG::generate(0, 1) ? -1 : 1; // trajectory position shifter for avoiding of passing thru 2 walls corner. TODO: adjust trajectory checking ?
+	const bool sameSignXY = ((target.x - origin.x) >= 0) == ((target.y - origin.y) >= 0); // do not repeat trajectory direction with shifting
+	const Position shift(rand, sameSignXY ? -rand : rand, 0);
+
+	VoxelType firstImpact = V_OUTOFBOUNDS;
+
+	auto checkStep = [&](Position point, bool pushAlways) -> bool
+	{
+		if (pushAlways && storeTrajectory && trajectory)
 		{
-			if (storeTrajectory && trajectory)
-			{				
+			trajectory->push_back(point + shift);
+		}
+
+		const VoxelType hit = voxelCheck(point, excludeUnit, false, onlyVisible, excludeAllBut);
+		if (hit != V_EMPTY && hit != V_OUTOFBOUNDS && firstImpact == V_OUTOFBOUNDS)
+		{	// remember if we hit something once for passing the peoper result (why ?) 
+			firstImpact = hit;
+		}
+
+		if (hit == V_OUTOFBOUNDS)
+		{
+			if (trajectory)
+			{	// store the position of impact
+				trajectory->push_back(point + shift);
 			}
-			if (voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut) == V_OUTOFBOUNDS)
-			{
-				if (trajectory)
-				{	// store the position of impact
-					trajectory->push_back(point + Position(rand, -rand, 0));
-				}
-				return true;
-			}
-			return false;
-		},
-		[&](Position point)
-		{	//check for xy diagonal intermediate voxel step	
-			if (voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut) == V_OUTOFBOUNDS)
-			{
-				if (trajectory)
-				{	// store the position of impact
-					trajectory->push_back(point + Position(rand, -rand, 0));
-				}
-				return true;
-			}
-			return false;
-		});
+			return true;
+		}
+		return false;
+	};
+	// pWWWa: arrange x-ray trajectory (rail road for rail-gun)
+	calculateLineHelper(origin, target, [&](Position point)	{ return checkStep(point, true); }, [&](Position point)	{ return checkStep(point, false); });
+
+	return firstImpact;
 }
 
 /**
