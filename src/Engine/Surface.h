@@ -96,6 +96,10 @@ protected:
 	/// Resizes the surface.
 	void resize(int width, int height);
 public:
+	/// Returns cached 256x256 alpha-blending lookup table.
+	static const std::vector<Uint8>& getAlphaTable(const SDL_Color* pal, int alpha);
+	/// Returns cached 256x256 reverse lookup table (1 if destPx can be produced by blending srcPx with any bg).
+	static const std::vector<Uint8>& getAlphaMatchTable(const SDL_Color* pal, int alpha);
 	/// Set alpha blending factor for surface (0 - 99)
 	void setAlpha(int alpha) { _alpha = static_cast<Uint8>(std::max(0, std::min(99, alpha))); }
 	/// Get alpha blending factor for surface

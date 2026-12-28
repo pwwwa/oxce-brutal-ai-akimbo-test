@@ -178,7 +178,7 @@ void UnitSprite::blitBody(Part& body)
  * Draws a unit, using the drawing rules of the unit.
  * This function is called by Map, for each unit on the screen.
  */
-void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade, GraphSubset mask, bool drawFacingIndicator)
+void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade, GraphSubset mask, bool drawFacingIndicator, bool rawOpaque)
 {
 	_x = x;
 	_y = y;
@@ -218,35 +218,88 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 		}
 	}
 
+	const int unitAlpha = (_unitSurface && _unitSurface->getFrame(0)) ? _unitSurface->getFrame(0)->getAlpha() : 0;
+	// Проверяем, есть ли прозрачность у спрайта юнита
+	/** /
+	if (_unitSurface)
+	{
+		for (size_t i = 0; i < _unitSurface->getTotalFrames(); ++i)
+		{ 
+			const Surface* f = _unitSurface->getFrame(i);
+			if (f && f->getAlpha() > 0)
+			{
+				unitAlpha = f->getAlpha();
+				break;
+			}
+		}
+	}
+	/**/
+
+	// Сохраняем оригинальные координаты, цель отрисовки и маску
+	Surface* origDest = _dest;
+	const int origX = _x;
+	const int origY = _y;
+	const GraphSubset origMask = _mask;
+
+	// Буфер 32x48 (максимальный размер кадра юнита, включая BIGOBS/высоких юнитов)
+	static Surface compositeBuf(32, 48);
+	const bool useComposite = (!rawOpaque && unitAlpha > 0 && unitAlpha < 100);
+
+	if (useComposite)
+	{
+		compositeBuf.setPalette(origDest->getPalette());
+		compositeBuf.clear();
+		compositeBuf.setAlpha(unitAlpha); // Сигнал для executeBlit: не применять альфу послойно! // 0
+
+		_dest = &compositeBuf;
+		_x = 0;
+		_y = 0;
+		_mask = GraphSubset(32, 48);
+	}
+
 	// Array of drawing routines
 	void (UnitSprite::*routines[])() =
-	{
-		&UnitSprite::drawRoutine0,
-		&UnitSprite::drawRoutine1,
-		&UnitSprite::drawRoutine2,
-		&UnitSprite::drawRoutine3,
-		&UnitSprite::drawRoutine4,
-		&UnitSprite::drawRoutine5,
-		&UnitSprite::drawRoutine6,
-		&UnitSprite::drawRoutine7,
-		&UnitSprite::drawRoutine8,
-		&UnitSprite::drawRoutine9,
-		&UnitSprite::drawRoutine0,
-		&UnitSprite::drawRoutine11,
-		&UnitSprite::drawRoutine12,
-		&UnitSprite::drawRoutine0,
-		&UnitSprite::drawRoutine0,
-		&UnitSprite::drawRoutine0,
-		&UnitSprite::drawRoutine16,
-		&UnitSprite::drawRoutine4,
-		&UnitSprite::drawRoutine4,
-		&UnitSprite::drawRoutine19,
-		&UnitSprite::drawRoutine20,
-		&UnitSprite::drawRoutine21,
-		&UnitSprite::drawRoutine3,
-	};
+		{
+			&UnitSprite::drawRoutine0,
+			&UnitSprite::drawRoutine1,
+			&UnitSprite::drawRoutine2,
+			&UnitSprite::drawRoutine3,
+			&UnitSprite::drawRoutine4,
+			&UnitSprite::drawRoutine5,
+			&UnitSprite::drawRoutine6,
+			&UnitSprite::drawRoutine7,
+			&UnitSprite::drawRoutine8,
+			&UnitSprite::drawRoutine9,
+			&UnitSprite::drawRoutine0,
+			&UnitSprite::drawRoutine11,
+			&UnitSprite::drawRoutine12,
+			&UnitSprite::drawRoutine0,
+			&UnitSprite::drawRoutine0,
+			&UnitSprite::drawRoutine0,
+			&UnitSprite::drawRoutine16,
+			&UnitSprite::drawRoutine4,
+			&UnitSprite::drawRoutine4,
+			&UnitSprite::drawRoutine19,
+			&UnitSprite::drawRoutine20,
+			&UnitSprite::drawRoutine21,
+			&UnitSprite::drawRoutine3,
+		};
 	// Call the matching routine
 	(this->*(routines[_drawingRoutine]))();
+
+	if (useComposite)
+	{
+		// Восстанавливаем целевую поверхность и выводим собранный силуэт ОДНИМ проходом
+		_dest = origDest;
+		_x = origX;
+		_y = origY;
+		_mask = origMask;
+
+		compositeBuf.setAlpha(unitAlpha);
+		// shade = 0, так как освещение уже применено при сборке слоёв в compositeBuf
+		compositeBuf.blitNShade(_dest, _x, _y, 0, _mask);
+	}
+
 	// draw fire
 	if (unit->getFire() > 0)
 	{
@@ -258,7 +311,7 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 		if (tmpSurface)
 		{
 			// lower the bubbles for shorter or kneeling units.
-			tmpSurface->blitNShade(_dest, _x, _y- 30 + (22 - unit->getHeight()), shade, _mask);
+			tmpSurface->blitNShade(_dest, _x, _y - 30 + (22 - unit->getHeight()), shade, _mask);
 		}
 	}
 	if (drawFacingIndicator && part == 0)
@@ -275,6 +328,7 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 		}
 	}
 }
+
 
 /**
  * Drawing routine for XCom soldiers in overalls, sectoids (routine 0),

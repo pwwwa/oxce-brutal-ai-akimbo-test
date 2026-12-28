@@ -535,13 +535,24 @@ void ScriptWorkerBlit::executeBlit(const Surface* src, Surface* dest, int x, int
  */
 void ScriptWorkerBlit::executeBlit(const Surface* src, Surface* dest, int x, int y, int shade, GraphSubset mask)
 {
+	if (!src || !dest)
+	{
+		return;
+	}
+
 	ShaderMove<const Uint8> srcShader(src, x, y);
 	ShaderMove<Uint8> destShader(dest, 0, 0);
 
 	destShader.setDomain(mask);
 
+	const int alpha = src->getAlpha();
+	const SDL_Color* pal = dest->getPalette() ? dest->getPalette() : src->getPalette();
+	const bool useAlpha = (alpha > 0 && alpha < 100 && pal != nullptr && dest->getAlpha() == 0);
+
 	if (_proc)
 	{
+		const Uint8* table = useAlpha ? Surface::getAlphaTable(pal, alpha).data() : nullptr;
+
 		if (_events)
 		{
 			ShaderDrawFunc(
@@ -549,7 +560,7 @@ void ScriptWorkerBlit::executeBlit(const Surface* src, Surface* dest, int x, int
 				{
 					if (srcStuff)
 					{
-						ScriptWorkerBlit::Output arg = { srcStuff, destStuff };
+						ScriptWorkerBlit::Output arg = {srcStuff, destStuff};
 						set(arg);
 						auto ptr = _events;
 						while (*ptr)
@@ -572,12 +583,25 @@ void ScriptWorkerBlit::executeBlit(const Surface* src, Surface* dest, int x, int
 						++ptr;
 
 						get(arg);
-						if (arg.getFirst()) destStuff = arg.getFirst();
+						const Uint8 finalColor = static_cast<Uint8>(arg.getFirst());
+						if (finalColor)
+						{
+							if (table)
+							{
+								if (destStuff != 253)
+								{
+									destStuff = table[finalColor * 256 + destStuff];
+								}
+							}
+							else
+							{
+								destStuff = finalColor;
+							}
+						}
 					}
 				},
 				destShader,
-				srcShader
-			);
+				srcShader);
 		}
 		else
 		{
@@ -586,17 +610,46 @@ void ScriptWorkerBlit::executeBlit(const Surface* src, Surface* dest, int x, int
 				{
 					if (srcStuff)
 					{
-						ScriptWorkerBlit::Output arg = { srcStuff, destStuff };
+						ScriptWorkerBlit::Output arg = {srcStuff, destStuff};
 						set(arg);
 						scriptExe(*this, _proc);
 						get(arg);
-						if (arg.getFirst()) destStuff = arg.getFirst();
+						const Uint8 finalColor = static_cast<Uint8>(arg.getFirst());
+						if (finalColor)
+						{
+							if (table)
+							{
+								if (destStuff != 253)
+								{
+									destStuff = table[finalColor * 256 + destStuff];
+								}
+							}
+							else
+							{
+								destStuff = finalColor;
+							}
+						}
 					}
 				},
 				destShader,
-				srcShader
-			);
+				srcShader);
 		}
+	}
+	else if (useAlpha)
+	{
+		const Uint8* table = Surface::getAlphaTable(pal, alpha).data();
+		const int sClamp = std::max(0, std::min(15, shade));
+		ShaderDrawFunc(
+			[table, sClamp](Uint8& d, const Uint8& s)
+			{
+				if (s != 0 && d != 253)
+				{
+					const Uint8 shaded = (s & 0xF0) | std::min(15, (s & 0x0F) + sClamp);
+					d = table[shaded * 256 + d];
+				}
+			},
+			destShader,
+			srcShader);
 	}
 	else
 	{

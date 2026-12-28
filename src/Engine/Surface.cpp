@@ -103,6 +103,8 @@ inline void FixTransparent(const Surface::UniqueSurfacePtr& dest, int currentTra
 	}
 }
 
+} //namespace
+
 /**
  * Builds and caches a 256x256 palette lookup table for alpha-blending source
  * colors onto destination colors at a given opacity, preserving OpenGL transparency
@@ -111,7 +113,7 @@ inline void FixTransparent(const Surface::UniqueSurfacePtr& dest, int currentTra
  * @param alpha Opacity percentage (1-99) of the source color.
  * @return Reference to the cached 65536-byte color blend lookup table.
  */
-const std::vector<Uint8>& GetAlphaTable(const SDL_Color* pal, int alpha)
+const std::vector<Uint8>& Surface::getAlphaTable(const SDL_Color* pal, int alpha)
 {
 	struct Key
 	{
@@ -166,8 +168,47 @@ const std::vector<Uint8>& GetAlphaTable(const SDL_Color* pal, int alpha)
 	}
 	return table;
 }
+/**
+* 
+*/
+const std::vector<Uint8>& Surface::getAlphaMatchTable(const SDL_Color* pal, int alpha)
+{
+	struct Key
+	{
+		int alpha;
+		Uint32 hash;
+		bool operator<(const Key& o) const { return alpha != o.alpha ? alpha < o.alpha : hash < o.hash; }
+	};
+	Uint32 h = 2166136261u;
+	for (int i = 0; i < 256; ++i)
+	{
+		h = (h ^ pal[i].r) * 16777619u;
+		h = (h ^ pal[i].g) * 16777619u;
+		h = (h ^ pal[i].b) * 16777619u;
+	}
+	static std::map<Key, std::vector<Uint8> > cache;
+	Key key{alpha, h};
+	auto it = cache.find(key);
+	if (it != cache.end())
+	{
+		return it->second;
+	}
 
-} //namespace
+	const std::vector<Uint8>& blendTable = getAlphaTable(pal, alpha);
+	std::vector<Uint8>& matchTable = cache[key];
+	matchTable.resize(256 * 256, 0);
+
+	for (int srcPx = 1; srcPx < 256; ++srcPx)
+	{
+		const Uint8* srcRow = blendTable.data() + srcPx * 256;
+		Uint8* matchRow = matchTable.data() + srcPx * 256;
+		for (int bg = 1; bg < 256; ++bg)
+		{
+			matchRow[srcRow[bg]] = 1;
+		}
+	}
+	return matchTable;
+}
 
 /**
  * Helper function creating aligned buffer
@@ -1021,7 +1062,7 @@ void Surface::blitRaw(SurfaceRaw<Uint8> destSurf, SurfaceRaw<const Uint8> srcSur
 	const SDL_Color* pal = destSurf.getPalette() ? destSurf.getPalette() : srcSurf.getPalette();
 	if (alpha > 0 && alpha < 100 && pal)
 	{	// pWWWa: alpha (opacity) 
-		const Uint8* table = GetAlphaTable(pal, alpha).data();
+		const Uint8* table = getAlphaTable(pal, alpha).data();
 		if (newBaseColor)
 		{
 			const Uint8 base = static_cast<Uint8>((newBaseColor - 1) << 4);
@@ -1098,6 +1139,26 @@ void Surface::blitNShade(SurfaceRaw<Uint8> surface, int x, int y, int shade, Gra
 	ShaderMove<Uint8> dest(surface);
 
 	dest.setDomain(range);
+
+	const int alpha = getAlpha();
+	const SDL_Color* pal = surface.getPalette() ? surface.getPalette() : getPalette();
+	if (alpha > 0 && alpha < 100 && pal)
+	{
+		const Uint8* table = Surface::getAlphaTable(pal, alpha).data();
+		const int sClamp = std::max(0, std::min(15, shade));
+		ShaderDrawFunc(
+			[table, sClamp](Uint8& d, Uint8 s)
+			{
+				if (s != 0 && d != 253)
+				{
+					const Uint8 shaded = (s & 0xF0) | std::min(15, (s & 0x0F) + sClamp);
+					d = table[shaded * 256 + d];
+				}
+			},
+			dest,
+			src);
+		return;
+	}
 
 	ShaderDraw<helper::StandardShade>(dest, src, ShaderScalar(shade));
 }
