@@ -179,119 +179,53 @@ void OptionsAdvancedState::init()
  */
 void OptionsAdvancedState::updateList()
 {
-	OptionOwner idx = _owner == _btnOXC ? OPTION_OXC : _owner == _btnOXCE ? OPTION_OXCE : OPTION_OTHER;
+	const OptionOwner idx = (_owner == _btnOXC)
+						  ? OPTION_OXC
+		                  : (_owner == _btnOXCE) ? OPTION_OXCE : OPTION_OTHER;
 
-	_offsetGeneralMin = -1;
-	_offsetGeneralMax = -1;
-	_offsetGeoMin = -1;
-	_offsetGeoMax = -1;
-	_offsetBaseMin = -1;
-	_offsetBaseMax = -1;
-	_offsetBattleMin = -1;
-	_offsetBattleMax = -1;
-	_offsetAIMin = -1;
-	_offsetAIMax = -1;
-	_offsetAutoMin = -1;
-	_offsetAutoMax = -1;
+	struct CategorySection
+	{
+		const char *title;
+		const std::vector<OptionInfo> &optionInfo;
+		int &minOff;
+		int &maxOff;
+	};
+
+	CategorySection sections[] =
+	{
+		{"STR_GENERAL",			_settingsGeneral[idx],	_offsetGeneralMin,	_offsetGeneralMax},
+		{"STR_GEOSCAPE",		_settingsGeo[idx],		_offsetGeoMin,		_offsetGeoMax},
+		{"STR_BASESCAPE",		_settingsBase[idx],		_offsetBaseMin,		_offsetBaseMax},
+		{"STR_BATTLESCAPE",		_settingsBattle[idx],	_offsetBattleMin,	_offsetBattleMax},
+		{"STR_BATTLERA",		_settingsBattleRA[idx], _offsetBattleRAMin, _offsetBattleRAMax},
+		{"STR_AI",				_settingsAI[idx],		_offsetAIMin,		_offsetAIMax},
+		{"STR_AUTO",			_settingsAuto[idx],		_offsetAutoMin,		_offsetAutoMax},
+		{"STR_AKIMBO_OPTIONS", _settingsAkimbo[idx],	_offsetAkimboMin,	_offsetAkimboMax},
+	};
 
 	_lstOptions->clearList();
 
 	int row = -1;
+	for (auto &section : sections)
+	{
+		section.minOff = -1;
+		section.maxOff = -1;
 
-	if (_settingsGeneral[idx].size() > 0)
-	{
-		_lstOptions->addRow(2, tr("STR_GENERAL").c_str(), "");
-		row++;
-		_offsetGeneralMin = row;
-		_lstOptions->setCellColor(_offsetGeneralMin, 0, _colorGroup);
-		addSettings(_settingsGeneral[idx]);
-		row += _settingsGeneral[idx].size();
-		_offsetGeneralMax = row;
-	}
-	if (_settingsGeo[idx].size() > 0)
-	{
-		if (row > -1) { _lstOptions->addRow(2, "", ""); row++; }
-		_lstOptions->addRow(2, tr("STR_GEOSCAPE").c_str(), "");
-		row++;
-		_offsetGeoMin = row;
-		_lstOptions->setCellColor(_offsetGeoMin, 0, _colorGroup);
-		addSettings(_settingsGeo[idx]);
-		row += _settingsGeo[idx].size();
-		_offsetGeoMax = row;
-	}
-	if (_settingsBase[idx].size() > 0)
-	{
-		if (row > -1) { _lstOptions->addRow(2, "", ""); row++; }
-		_lstOptions->addRow(2, tr("STR_BASESCAPE").c_str(), "");
-		row++;
-		_offsetBaseMin = row;
-		_lstOptions->setCellColor(_offsetBaseMin, 0, _colorGroup);
-		addSettings(_settingsBase[idx]);
-		row += _settingsBase[idx].size();
-		_offsetBaseMax = row;
-	}
-	if (_settingsBattle[idx].size() > 0)
-	{
-		if (row > -1) { _lstOptions->addRow(2, "", ""); row++; }
-		_lstOptions->addRow(2, tr("STR_BATTLESCAPE").c_str(), "");
-		row++;
-		_offsetBattleMin = row;
-		_lstOptions->setCellColor(_offsetBattleMin, 0, _colorGroup);
-		addSettings(_settingsBattle[idx]);
-		row += _settingsBattle[idx].size();
-		_offsetBattleMax = row;
-	}
-	if (_settingsBattleRA[idx].size() > 0)
-	{
-		if (row > -1)
+		if (!section.optionInfo.empty())
 		{
-			_lstOptions->addRow(2, "", "");
+			if (row > -1)
+			{
+				_lstOptions->addRow(2, "", "");
+				row++;
+			}
+			_lstOptions->addRow(2, tr(section.title).c_str(), "");
 			row++;
+			section.minOff = row;
+			_lstOptions->setCellColor(section.minOff, 0, _colorGroup);
+			addSettings(section.optionInfo);
+			row += static_cast<int>(section.optionInfo.size());
+			section.maxOff = row;
 		}
-		_lstOptions->addRow(2, tr("STR_BATTLERA").c_str(), "");
-		row++;
-		_offsetBattleRAMin = row;
-		_lstOptions->setCellColor(_offsetBattleRAMin, 0, _colorGroup);
-		addSettings(_settingsBattleRA[idx]);
-		row += _settingsBattleRA[idx].size();
-		_offsetBattleRAMax = row;
-	}
-	if (_settingsAI[idx].size() > 0)
-	{
-		if (row > -1) { _lstOptions->addRow(2, "", ""); row++; }
-		_lstOptions->addRow(2, tr("STR_AI").c_str(), "");
-		row++;
-		_offsetAIMin = row;
-		_lstOptions->setCellColor(_offsetAIMin, 0, _colorGroup);
-		addSettings(_settingsAI[idx]);
-		row += _settingsAI[idx].size();
-		_offsetAIMax = row;
-	}
-	if (_settingsAuto[idx].size() > 0)
-	{
-		if (row > -1)
-		{
-			_lstOptions->addRow(2, "", "");
-			row++;
-		}
-		_lstOptions->addRow(2, tr("STR_AUTO").c_str(), "");
-		row++;
-		_offsetAutoMin = row;
-		_lstOptions->setCellColor(_offsetAutoMin, 0, _colorGroup);
-		addSettings(_settingsAuto[idx]);
-		row += _settingsAuto[idx].size();
-		_offsetAutoMax = row;
-	}
-	if (_settingsAkimbo[idx].size() > 0)
-	{
-		if (row > -1) {	_lstOptions->addRow(2, "", "");	row++; }
-		_lstOptions->addRow(2, tr("STR_AKIMBO_OPTIONS").c_str(), "");
-		row++;
-		_offsetAkimboMin = row;
-		_lstOptions->setCellColor(_offsetAkimboMin, 0, _colorGroup);
-		addSettings(_settingsAkimbo[idx]);
-		row += _settingsAkimbo[idx].size();
-		_offsetAkimboMax = row;
 	}
 }
 
@@ -336,42 +270,35 @@ OptionInfo *OptionsAdvancedState::getSetting(size_t sel)
 	int selInt = sel;
 	OptionOwner idx = _owner == _btnOXC ? OPTION_OXC : _owner == _btnOXCE ? OPTION_OXCE : OPTION_OTHER;
 
-	if (selInt > _offsetGeneralMin && selInt <= _offsetGeneralMax)
+	struct SettingRange
 	{
-		return &_settingsGeneral[idx][selInt - 1 - _offsetGeneralMin];
-	}
-	else if (selInt > _offsetGeoMin && selInt <= _offsetGeoMax)
+		std::vector<OptionInfo> &optionVec;
+		int minOffset;
+		int maxOffset;
+	};
+
+	const SettingRange settings[] =
 	{
-		return &_settingsGeo[idx][selInt - 1 - _offsetGeoMin];
-	}
-	else if (selInt > _offsetBaseMin && selInt <= _offsetBaseMax)
+		{_settingsGeneral[idx],  _offsetGeneralMin,  _offsetGeneralMax},
+		{_settingsGeo[idx],		 _offsetGeoMin,		 _offsetGeoMax},
+		{_settingsBase[idx],	 _offsetBaseMin,	 _offsetBaseMax},
+		{_settingsBattle[idx],	 _offsetBattleMin,	 _offsetBattleMax},
+		{_settingsBattleRA[idx], _offsetBattleRAMin, _offsetBattleRAMax},
+		{_settingsAI[idx],		 _offsetAIMin,		 _offsetAIMax},
+		{_settingsAuto[idx],	 _offsetAutoMin,	 _offsetAutoMax},
+		{_settingsAkimbo[idx],	 _offsetAkimboMin,	 _offsetAkimboMax}
+	};
+
+	for (const auto &setting : settings)
 	{
-		return &_settingsBase[idx][selInt - 1 - _offsetBaseMin];
+		if (selInt > setting.minOffset && selInt <= setting.maxOffset)
+		{
+			const size_t pos = static_cast<size_t>(selInt - 1 - setting.minOffset);
+			return (pos < setting.optionVec.size()) ? &setting.optionVec[pos] : nullptr;
+		}
 	}
-	else if (selInt > _offsetBattleMin && selInt <= _offsetBattleMax)
-	{
-		return &_settingsBattle[idx][selInt - 1 - _offsetBattleMin];
-	}
-	else if (selInt > _offsetBattleRAMin && selInt <= _offsetBattleRAMax)
-	{
-		return &_settingsBattleRA[idx][selInt - 1 - _offsetBattleRAMin];
-	}
-	else if (selInt > _offsetAIMin && selInt <= _offsetAIMax)
-	{
-		return &_settingsAI[idx][selInt - 1 - _offsetAIMin];
-	}
-	else if (selInt > _offsetAutoMin && selInt <= _offsetAutoMax)
-	{
-		return &_settingsAuto[idx][selInt - 1 - _offsetAutoMin];
-	}
-	else if (selInt > _offsetAkimboMin && selInt <= _offsetAkimboMax)
-	{
-		return &_settingsAkimbo[idx][selInt - 1 - _offsetAkimboMin];
-	}
-	else
-	{
-		return 0;
-	}
+
+	return nullptr;
 }
 
 /**
