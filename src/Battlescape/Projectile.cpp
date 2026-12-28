@@ -536,7 +536,7 @@ int Projectile::calculateThrow(double accuracy)
 	else
 	{
 		BattleUnit* tu = targetTile->getOverlappingUnit(_save);
-		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER)
+		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER || _action.autoShotCounter > 1)
 		{
 			targets.push_back(_action.target.toVoxel() + ( (_ammo && _ammo->getRules()->getPierceType()) ? Position(8, 8, 4) : Position(0, 0, 12) ));
 			forced = true;
@@ -625,7 +625,7 @@ int Projectile::calculateThrow(double accuracy)
 			test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, hiArcVoxel, true, &_trajectory, _action.actor, curvature, deltas);
 		}
 	
-		if (forced)
+		if (forced || _action.autoShotCounter > 1)
 			return O_OBJECT; // fake hit
 		Position endPoint = getPositionFromEnd(_trajectory, ItemDropVoxelOffset).toTile();
 		Tile* endTile = _save->getTile(endPoint);
