@@ -91,6 +91,9 @@ Allows to define how to notify player about successful morale attack (e.g. PSI A
   2 - Info Box (introduced by OXC). 
 This feature can be found at Options->Advanced->BOXCE->BattleScape->Morale Attack Success Notification.
 
+10) Parabola trajectory map height adjusting.
+Consider off map Z axis as endless sky, but not as obstacle. It allow to throw items and shoot hi arc trajectory projectiles to greater range.
+
 
  /*********\
  * Visual: *
@@ -139,7 +142,7 @@ Adjustable hotkeys (Options -> Control -> BOXCE -> [Increase Battlescape scaler 
 Push hotkey - change battle view scale (zoom), push ctrl + hotkey - Overall BattleScape rescale (battle view and UI).
 
 8) Unit silhouette.
-Highlight occluded and sadly sibilbe unit parts with transparency silhoettes with pressed Alt. 
+Highlight occluded and shaded unit parts with transparency silhouettes with pressed Alt.
 
 
 /*************************\
