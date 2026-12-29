@@ -467,7 +467,7 @@ void ExplosionBState::explode()
 	Tile *t = save->getTileEngine()->checkForTerrainExplosions();
 
 	if (Options::singleBoom)
-	{
+	{	// pWWWa: Single boom copy-paste logic
 		bool needSound = t;
 		int boomSound = Mod::SMALL_EXPLOSION;
 		ItemDamageType dT = DT_NONE;
@@ -497,7 +497,7 @@ void ExplosionBState::explode()
 			int counter = std::max(1, explPower / 25);
 
 			for (int i = 0; i < animLimit; i++)
-			{
+			{	// pWWWa: 2x lesser spread, then ordinary exlosion 
 				int X = RNG::generate(-explPower / 4, explPower / 4);	// /2
 				int Y = RNG::generate(-explPower / 4, explPower / 4);	// /2
 				Position animPos = hitPos;
@@ -534,16 +534,14 @@ void ExplosionBState::explode()
 		}
 	}
 	else
-	{
-		_parent->popState();
-
+	{	// pWWWa: vanilla chain explosions, adapted to separated animation routine 
 		if (t)
 		{
 			Position p = t->getPosition().toVoxel();
 			p += Position(8,8,0);
-			_parent->statePushFront(new ExplosionBState(_parent, p, BattleActionAttack{ BA_NONE, _attack.attacker, }, t, false, 0, _explosionCounter + 1));
+			_parent->statePushNext(new ExplosionBState(_parent, p, BattleActionAttack{ BA_NONE, _attack.attacker, }, t, false, 0, _explosionCounter + 1));
 		}
-
+		_parent->popState();
 	}
 	// Spawn a unit if the item does that
 	if (_attack.damage_item)
