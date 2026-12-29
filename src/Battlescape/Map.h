@@ -158,6 +158,13 @@ class Map : public InteractiveSurface
 	/// Lazily creates and returns the semi-transparent diamond marker surface used to highlight target tiles during real - time group movement formation.
 	Surface* rtGetMarker();
 
+	// Unit silhoette
+	std::vector<Uint16> _unitIdBuffer;
+	int _unitIdW = 0;
+	int _unitIdH = 0;
+	void clearUnitIdMask(SurfaceRaw<const Uint8> sprite, int x, int y, bool half = false);
+	void drawOccludedSilhouettes(Surface* surface);
+
   public:
 	/// Creates a new map at the specified position and size.
 	Map(Game* game, int width, int height, int x, int y, int visibleMapHeight);
@@ -195,12 +202,14 @@ class Map : public InteractiveSurface
 	void setCursorType(CursorType type, int size = 1);
 	/// Gets the 3D cursor type.
 	CursorType getCursorType() const;
+
 	/// Sets active projectiles.
 	void setProjectiles(std::vector<Projectile*> projectiles);
 	/// Clears active projectiles.
 	void clearProjectiles() { _projectiles.clear(); }
 	/// Gets lead projectile (for compatibility with BattlescapeState).
 	Projectile *getProjectile() const { return _projectiles.empty() ? nullptr : _projectiles.front(); }
+
 	/// Sets follow projectile flag.
 	void setFollowProjectile(bool followProjectile) { _followProjectile = followProjectile; }
 	/// Gets follow projectile flag.

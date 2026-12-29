@@ -642,6 +642,7 @@ void createAdvancedOptionsOTHER()
 	_info.push_back(OptionInfo(OPTION_OTHER, "moraleAttackSuccessNotify", &moraleAttackSuccessNotify, 0, "STR_MORALE_ATTACK_SUCCESS_NOTIFY", "STR_AKIMBO_OPTIONS"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "rtDrawnGroupMove", &rtDrawnGroupMove, false, "STR_RT_DRAWN_GROUP_MOVE", "STR_AKIMBO_OPTIONS"));
 	_info.push_back(OptionInfo(OPTION_OTHER, "rtGroupButtons", &rtGroupButtons, false, "STR_RT_GROUP_BUTTONS", "STR_AKIMBO_OPTIONS"));
+	_info.push_back(OptionInfo(OPTION_OTHER, "unitSilhouette", &unitSilhouette, false, "STR_UNIT_SILHOUETTE", "STR_AKIMBO_OPTIONS"));
 }
 
 void createControlsOTHER()

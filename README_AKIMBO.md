@@ -138,6 +138,9 @@ Locates at Options->Advanced->BOXCE->Battlescape->Single big boom.
 Adjustable hotkeys (Options -> Control -> BOXCE -> [Increase Battlescape scaler ("=" by default), Decrease Battlescape scaler("-" by default)])
 Push hotkey - change battle view scale (zoom), push ctrl + hotkey - Overall BattleScape rescale (battle view and UI).
 
+8) Unit silhouette.
+Highlight occluded and sadly sibilbe unit parts with transparency silhoettes with pressed Alt. 
+
 
 /*************************\
 * Item ruleset properties *

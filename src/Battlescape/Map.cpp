@@ -663,6 +663,41 @@ int getShadePulseForFrame(int shade, int frame)
 
 }
 
+void Map::clearUnitIdMask(SurfaceRaw<const Uint8> sprite, int x, int y, bool half)
+{
+	if (!_isAltPressed || !sprite || _unitIdBuffer.empty())
+	{
+		return;
+	}
+
+	const int w = sprite.getWidth();
+	const int h = sprite.getHeight();
+	const int startX = half ? (w / 2) : 0;
+
+	const int dstX0 = std::max(0, x + startX);
+	const int dstY0 = std::max(0, y);
+	const int dstX1 = std::min(_unitIdW, x + w);
+	const int dstY1 = std::min(_unitIdH, y + h);
+
+	if (dstX0 >= dstX1 || dstY0 >= dstY1)
+	{
+		return;
+	}
+
+	for (int dy = dstY0; dy < dstY1; ++dy)
+	{
+		const Uint8* srcRow = sprite.getBuffer() + (dy - y) * sprite.getPitch();
+		Uint16* idRow = _unitIdBuffer.data() + dy * _unitIdW;
+		for (int dx = dstX0; dx < dstX1; ++dx)
+		{
+			if (srcRow[dx - x] != 0)
+			{
+				idRow[dx] = 0;
+			}
+		}
+	}
+}
+
 /**
  * Draw part of unit graphic that overlap current tile.
  * @param surface
@@ -943,6 +978,41 @@ void Map::drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Posit
 		}
 	}
 	unitSprite.draw(bu, part, tileScreenPosition.x + offsets.ScreenOffset.x, tileScreenPosition.y + offsets.ScreenOffset.y, shade, mask, _isAltPressed && !_isCtrlPressed);
+
+	if (Options::unitSilhouette && _isAltPressed && !_unitIdBuffer.empty())
+	{	// pWWWa: draw unit silhouette
+		static Surface idStamp(64, 80);
+		idStamp.clear();
+		// Draw raw unit image (rawOpaque = true) for shape equality
+		UnitSprite stampSprite(&idStamp, _game->getMod(), _save, _animFrame, _save->getDepth() != 0, 0, 0);
+		const int stampAnchorX = 16;
+		const int stampAnchorY = 16;
+		stampSprite.draw(bu, part, stampAnchorX, stampAnchorY, 0, GraphSubset(64, 80), false, true);
+
+		const int baseX = tileScreenPosition.x + offsets.ScreenOffset.x - stampAnchorX;
+		const int baseY = tileScreenPosition.y + offsets.ScreenOffset.y - stampAnchorY;
+
+		const int x0 = std::max({0, mask.beg_x, baseX});
+		const int y0 = std::max({0, mask.beg_y, baseY});
+		const int x1 = std::min({_unitIdW, mask.end_x, baseX + 64});
+		const int y1 = std::min({_unitIdH, mask.end_y, baseY + 80});
+
+		const Uint16 uid = static_cast<Uint16>(bu->getId() + 1);
+		idStamp.lock();
+		for (int sy = y0; sy < y1; ++sy)
+		{
+			const Uint8* stRow = idStamp.getRaw(0, sy - baseY);
+			Uint16* idRow = _unitIdBuffer.data() + sy * _unitIdW;
+			for (int sx = x0; sx < x1; ++sx)
+			{
+				if (stRow[sx - baseX] != 0)
+				{
+					idRow[sx] = uid;
+				}
+			}
+		}
+		idStamp.unlock();
+	}
 }
 
 /**
@@ -957,6 +1027,27 @@ void Map::drawTerrain(Surface *surface)
 
 	_isAltPressed = _game->isAltPressed(true);
 	_isCtrlPressed = _game->isCtrlPressed(true);
+
+	if (Options::unitSilhouette && _isAltPressed && (_save->getSide() == FACTION_PLAYER || _save->getDebugMode()))
+	{
+		_unitIdW = surface->getWidth();
+		_unitIdH = surface->getHeight();
+		_unitIdBuffer.assign(static_cast<size_t>(_unitIdW) * _unitIdH, 0);
+	}
+	else
+	{
+		_unitIdBuffer.clear();
+	}
+
+	/// Blit tilepart lambda helper. Can to combine unit silhouete and proper tile part image.
+	 auto blitTilePart = [&](SurfaceRaw<const Uint8> spr, int x, int y, int shade, bool half = false)
+	{
+		if (!spr)
+			return;
+		Surface::blitRaw(surface, spr, x, y, shade, half, _nvColor);
+		clearUnitIdMask(spr, x, y, half);
+	};
+
 	int frameNumber = 0;
 	SurfaceRaw<const Uint8> tmpSurface;
 	Tile *tile;
@@ -990,6 +1081,7 @@ void Map::drawTerrain(Surface *surface)
 			{
 				continue;
 			}
+
 			const int size = unit->getArmor()->getSize();
 			Position centerVoxel = unit->getPosition().toVoxel() + Position(8 * size, 8 * size, unit->getFloatHeight());
 			// Smoother shade following to the moveing unit
@@ -1004,11 +1096,7 @@ void Map::drawTerrain(Surface *surface)
 			// Start ray casting at 8  voxels higher then unit for catching obstacle at floor and stairs
 			const int groundZ = _save->getTileEngine()->castedShade(centerVoxel + Position(0, 0, 8), const_cast<BattleUnit*>(unit));
 			const int diffZ = std::max(0, centerVoxel.z - groundZ);
-			/** /
-			int radius = (diffZ <= 24)
-							 ? (9 * size + diffZ / 12)
-							 : std::max(4 * size, 7 * size - (diffZ - 24) / 24);
-			/**/
+			/** / int radius = (diffZ <= 24) ? (9 * size + diffZ / 12) : std::max(4 * size, 7 * size - (diffZ - 24) / 24); /**/
 			int radius = (diffZ <= 24)
 					   ? (10 * size - diffZ / 10)
 					   : std::max(6 * size, 10 * size - (diffZ - 10) / 10);
@@ -1205,7 +1293,7 @@ void Map::drawTerrain(Surface *surface)
 			}
 		}
 	}
-
+	// pWWWa: projectiles pouch drawing
 	struct BulletSpan
 	{
 		const Projectile* bullet;
@@ -1389,10 +1477,8 @@ void Map::drawTerrain(Surface *surface)
 					tmpSurface = tile->getSprite(O_FLOOR);
 					if (tmpSurface)
 					{
-							if (tile->getObstacle(O_FLOOR))
-							Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_FLOOR), obstacleShade, false, _nvColor);
-						else
-							Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_FLOOR), tileShade, false, _nvColor);
+						blitTilePart(tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_FLOOR),
+									 tile->getObstacle(O_FLOOR) ? obstacleShade : tileShade);
 					}
 
 					if (!_rtDrawnTiles.empty() && std::find(_rtDrawnTiles.begin(), _rtDrawnTiles.end(), mapPosition) != _rtDrawnTiles.end())
@@ -1461,43 +1547,27 @@ void Map::drawTerrain(Surface *surface)
 						if (tmpSurface)
 						{
 							int wallShade = getWallShade(O_WESTWALL, tile);
-
-							applyLight(wallShade, obstacleShade, O_WESTWALL); // pWWWa: shade'n'light to west (life) wall
-
-							if (tile->getObstacle(O_WESTWALL))
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), obstacleShade, false, _nvColor);
-							else if (_thisTileVisible)
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), wallShade, false, _nvColor);
-							else
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), wallShade + oxceFOWshade, false, _nvColor);
+							applyLight(wallShade, obstacleShade, O_WESTWALL);
+							const int finalShade = tile->getObstacle(O_WESTWALL) ? obstacleShade : (_thisTileVisible ? wallShade : wallShade + oxceFOWshade);
+							blitTilePart(tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), finalShade);
 						}
 						// Draw north wall
 						tmpSurface = tile->getSprite(O_NORTHWALL);
 						if (tmpSurface)
 						{
 							auto wallShade = getWallShade(O_NORTHWALL, tile);
-
-							applyLight(wallShade, obstacleShade, O_NORTHWALL); // pWWWa: shade'n'light to north wall (cause "winter is comming")
-
-							if (tile->getObstacle(O_NORTHWALL))
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), obstacleShade, bool(tile->getSprite(O_WESTWALL)), _nvColor);
-							else if (_thisTileVisible)
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), wallShade, bool(tile->getSprite(O_WESTWALL)), _nvColor);
-							else
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), wallShade + oxceFOWshade, bool(tile->getSprite(O_WESTWALL)), _nvColor);
+							applyLight(wallShade, obstacleShade, O_NORTHWALL);
+							const int finalShade = tile->getObstacle(O_NORTHWALL) ? obstacleShade : (_thisTileVisible ? wallShade : wallShade + oxceFOWshade);
+							blitTilePart(tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), finalShade, bool(tile->getSprite(O_WESTWALL)));
 						}
-						// Draw object
+						// Draw backTile object
 						tmpSurface = tile->getSprite(O_OBJECT);
-						if (tmpSurface)
+						if (tmpSurface && tile->isBackTileObject(O_OBJECT))
 						{
-							if (tile->isBackTileObject(O_OBJECT))
-							{
-								if (tile->getObstacle(O_OBJECT))
-									Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT), obstacleShade, false, _nvColor);
-								else
-									Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT), tileShade, false, _nvColor);
-							}
+							blitTilePart(tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT),
+										 tile->getObstacle(O_OBJECT) ? obstacleShade : tileShade);
 						}
+
 						// draw an item on top of the floor (if any)
 						BattleItem* item = tile->getTopItem();
 						if (item)
@@ -1561,10 +1631,10 @@ void Map::drawTerrain(Surface *surface)
 							}
 						}
 					}
-
+					// pWWWa: draw unit shade
 					if (!_floaterShadows.empty())
 					{
-						drawTileShadow(surface, tile, mapPosition, screenPosition); // Alpha Factor
+						drawTileShadow(surface, tile, mapPosition, screenPosition);
 					}
 
 					// check if we got bullet && it is in Field Of View
@@ -1798,17 +1868,12 @@ void Map::drawTerrain(Surface *surface)
 					}
 
 					{
-						// Draw object
+						// Draw frontTile object
 						tmpSurface = tile->getSprite(O_OBJECT);
-						if (tmpSurface)
+						if (tmpSurface && !tile->isBackTileObject(O_OBJECT))
 						{
-							if (!tile->isBackTileObject(O_OBJECT))
-							{
-								if (tile->getObstacle(O_OBJECT))
-									Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT), obstacleShade, false, _nvColor);
-								else
-									Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT), tileShade, false, _nvColor);
-							}
+							blitTilePart(tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_OBJECT),
+										 tile->getObstacle(O_OBJECT) ? obstacleShade : tileShade);
 						}
 					}
 					// Draw cursor front
@@ -2309,6 +2374,12 @@ void Map::drawTerrain(Surface *surface)
 		}
 	}
 	_nvColor = colorBeforeFoW;
+
+	if (Options::unitSilhouette && _isAltPressed && (_save->getSide() == FACTION_PLAYER || _save->getDebugMode()))
+	{	// pWWWa: draw silhouette for sadly visible units
+		drawOccludedSilhouettes(surface);
+	}
+
 	if (pathfinderTurnedOn)
 	{
 		if (_numWaypid)
@@ -3747,6 +3818,148 @@ Surface* Map::rtGetMarker()
 		_rtMarker->unlock();
 	}
 	return _rtMarker;
+}
+
+/**
+ * @Draw Occluded by obstacles unit silhouettes 
+ * @param surface Unit surface for handling
+ */
+
+void Map::drawOccludedSilhouettes(Surface* surface)
+{
+	static Surface silSurf(64, 80);
+	silSurf.setPalette(getPalette());
+	UnitSprite silSprite(&silSurf, _game->getMod(), _save, _animFrame, _save->getDepth() != 0, _isTFTD ? ArrowColorsTFTD[1] : ArrowColorsUFO[1], _isTFTD ? ArrowColorsTFTD[2] : ArrowColorsUFO[2]);
+	for (BattleUnit* bu : *_save->getUnits())
+	{
+		if (!bu || bu->isOut() || !(bu->getVisible() || _save->getDebugMode()))
+			continue;
+
+		const Position pos = bu->getPosition();
+
+		if (pos == TileEngine::invalid || pos.z > _camera->getViewLevel())
+			continue;
+		const bool isSameLvl = pos.z == _camera->getViewLevel();
+		if (_camera->getShowSingleLayer() && !isSameLvl)
+			continue;
+
+		const int animFrameOff = _animFrame + bu->getId();
+		Position baseScreen;
+		_camera->convertMapToScreen(pos, &baseScreen);
+		baseScreen += _camera->getMapOffset();
+		UnitWalkingOffset walkOff = calculateWalkingOffset(bu);
+
+		if (Options::floatUnitBobNShade && Options::floatUnitBobNShade != 2 && bu->isFloating() && bu->getArmor()->canFloatBob())
+		{
+			walkOff.ScreenOffset.y += getArrowBobForFrame((animFrameOff) * (bu->isSmallUnit() ? 0.5 : 0.45)) - 1;
+		}
+
+		const int size = bu->getArmor()->getSize();
+		const int anchorX = (size > 1) ? 16 : 16; // Left offset for wide unit and item sprites
+		const int anchorY = 16;                   // Top offset for tall and floating units
+
+		const int drawX = baseScreen.x + walkOff.ScreenOffset.x;
+		const int drawY = baseScreen.y + walkOff.ScreenOffset.y;
+
+		// Off screen image clipping
+		if (drawX + 48 < 0 || drawX - 16 >= surface->getWidth() || drawY + 48 < 0 || drawY - 16 >= surface->getHeight())
+			continue;
+
+		silSurf.clear();
+		if (size == 1)
+		{
+			silSprite.draw(bu, 0, anchorX, anchorY, 0, GraphSubset(64, 80), false, true);
+		}
+		else
+		{
+			for (int dy = 0; dy < 2; ++dy)
+			{
+				for (int dx = 0; dx < 2; ++dx)
+				{
+					Position partScreen{};
+					_camera->convertMapToScreen(pos + Position(dx, dy, 0), &partScreen);
+					partScreen += _camera->getMapOffset();
+					int ox = (partScreen.x - baseScreen.x) + anchorX;
+					int oy = (partScreen.y - baseScreen.y) + anchorY;
+					silSprite.draw(bu, dx + dy * 2, ox, oy, 0, GraphSubset(64, 80), false, true);
+				}
+			}
+		}
+
+		const Tile* unitTile = _save->getTile(pos);
+		const bool isDarkTile = unitTile && (reShade(const_cast<Tile*>(unitTile)) > 10);
+		const int occludedDarken = 4; // Shade difference between occluded and opened unit part (0 - 7)
+
+		silSurf.lock();
+		bool hasSilhouette = false;
+		const int surfW = surface->getWidth();
+		const int surfH = surface->getHeight();
+		const Uint16 expectedId = static_cast<Uint16>(bu->getId() + 1);
+
+		const int minSx = (size > 1) ? 0 : 8;
+		const int maxSx = (size > 1) ? 64 : 56;
+		const int minSy = (size > 1) ? 0 : 8;
+		const int maxSy = (size > 1) ? 80 : 58;
+
+		for (int sy = minSy; sy < maxSy; ++sy)
+		{
+			const int screenY = drawY - anchorY + sy;
+			if (screenY < 0 || screenY >= surfH)
+				continue;
+
+			Uint8* silRow = silSurf.getRaw(0, sy);
+			const Uint16* idRow = _unitIdBuffer.data() + screenY * _unitIdW;
+
+			for (int sx = minSx; sx < maxSx; ++sx)
+			{
+				const Uint8 unitPx = silRow[sx];
+				if (unitPx == 0)
+					continue;
+
+				const int screenX = drawX - anchorX + sx;
+				if (screenX < 0 || screenX >= surfW)
+				{
+					silRow[sx] = 0;
+					continue;
+				}
+
+				const int baseShade = std::min(7, (unitPx & 0x0F) / 2 + 1);
+				if (idRow[screenX] == expectedId)
+				{
+					if (isDarkTile)
+					{	// Dark tile, but unit part is visible - make lighter
+						silRow[sx] = 0x10 | baseShade;
+						hasSilhouette = true;
+					}
+					else
+					{	// Normal shade - do not place silhouette
+						silRow[sx] = 0;
+					}
+				}
+				else
+				{	// Occluded part - make darker
+					const int darkShade = std::min(15, baseShade + occludedDarken);
+					silRow[sx] = 0x10 | darkShade;
+					hasSilhouette = true;
+				}
+			}
+		}
+		silSurf.unlock();
+
+		if (hasSilhouette)
+		{
+			int factionColor = 2; // yellow
+			switch (bu->getFaction())
+			{
+				case FACTION_PLAYER:  factionColor = (_isTFTD ? 7 : 5); break; // green[UFO], blue-green[TFTD]
+				case FACTION_HOSTILE: factionColor = (_isTFTD ? 12 : 3);	   // red
+			}
+			const int pulsate[8] = {0, 1, 2, 3, 4, 3, 2, 1};
+			const int silhShade = pulsate[animFrameOff / 2 % 8];
+			silSurf.setAlpha(isSameLvl ? 70 : 45);
+			silSurf.blitNShade(surface, drawX - anchorX, drawY - anchorY, silhShade, false, factionColor);
+		}
+	}
 }
 
 }
